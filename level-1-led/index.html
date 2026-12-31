@@ -1,1 +1,51 @@
-<h1>Level 1: Light an LED</h1>
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Level 1: Light an LED </title>
+    <style>
+    body { font-family: sans-serif; padding: 40px; background: #123a61; color: white; }
+    #led { width: 80px; height: 80px; border-radius: 50%; background: red; opacity: 0.2; margin: 30px; }
+    </style>
+</head>
+<body>
+  <h1>Level 1: Light an LED</h1>
+  <label>Resistor (ohms): <input id="resistor" type="number" value="330"></label>
+  <div id="led"></div>
+  <p id="message"></p>
+
+  <script>
+    const BATTERY = 9;      // volts
+    const LED_VOLTAGE = 2;  // volts a red LED uses
+
+    function currentInMilliamps(ohms) {
+    return (BATTERY - LED_VOLTAGE) / ohms * 1000;
+    }
+
+    const input = document.getElementById("resistor");
+    const led = document.getElementById("led");
+    const message = document.getElementById("message");
+
+    function update() {
+        const ohms = Number(input.value);
+        const mA = currentInMilliamps(ohms);
+        message.textContent = mA.toFixed(1) + " mA";
+
+        // The new code starts here
+        if (ohms <= 0 || mA > 30) {
+            led.style.opacity = 1;
+            led.style.background = "black";
+            led.style.boxShadow = "none";
+            message.textContent = "Burnt out! Use a bigger resistor.";
+        } else {
+            const brightness = Math.min(mA / 20, 1);
+            led.style.background = "red";
+            led.style.opacity = 0.2 + brightness * 0.8;
+            led.style.boxShadow = `0 0 ${brightness * 60}px red`;
+        }
+    }
+
+    input.addEventListener("input", update);
+    update();
+  </script>
+</body>
+</html>
