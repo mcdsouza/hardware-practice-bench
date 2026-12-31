@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hardware practice bench</title>
+<meta name="claude:search" content="A 3D electronics simulator for practising wiring. You plug parts and jumper wires into a breadboard, wire up a mini RC car and drive it, and wire and program a five-finger robot hand. Shorts, reversed parts and missing resistors smoke, pop or stall, and a coach explains each fault and helps fix it. Blue workbench look. Also: circuit simulator, breadboard simulator, virtual Arduino-style lab.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1a24);--ink:light-dark(#10222e,#e9f1f6);--dim:light-dark(#4b606e,#a5b7c3);--mat:light-dark(#1f66a8,#123a61);--soft:light-dark(#e6eff8,#1a2c3b);--line:light-dark(#c6d5e2,#2f4557);--bad:light-dark(#c9300f,#ff7a58);--btn:light-dark(#1b5c99,#5aa9ee);--onbtn:light-dark(#fff,#07141f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:700;line-height:1.1;margin:0}
+p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--btn)}
+button[aria-pressed=true],button[aria-selected=true],.go{background:var(--btn);color:var(--onbtn);border-color:var(--btn)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px}
+h1{font-size:26px;margin-right:auto}
+[role=tablist]{display:flex;gap:6px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
+#stage{position:relative;background:var(--mat);overflow:hidden;min-height:0}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#wait{position:absolute;inset:0;display:grid;place-content:center;color:#fff;font-size:18px;text-align:center;padding:24px}
+.top{position:absolute;inset:12px 12px auto;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;pointer-events:none}
+.top>*{pointer-events:auto}
+#meter{background:#0b1c2a;color:#fff;border-radius:8px;padding:9px 14px;font-weight:600;font-variant-numeric:tabular-nums;margin-right:auto;min-height:44px}
+#meter.hot{background:#b3260a}
+#power[aria-pressed=true]{background:#ffb000;border-color:#ffb000;color:#201400}
+#tray{position:absolute;inset:auto 0 0;display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:color-mix(in srgb,var(--bg) 94%,transparent)}
+#tray button{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 10px;font-size:14px;min-width:66px}
+#tray svg{width:38px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+#tip{position:absolute;pointer-events:none;background:#0b1c2a;color:#fff;border-radius:6px;padding:3px 9px;font-size:14px;white-space:nowrap;left:0;top:0}
+#say{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);background:#0b1c2a;color:#fff;border-radius:8px;padding:9px 16px;max-width:88%;width:max-content;text-align:center}
+#pad{position:absolute;right:14px;bottom:92px;display:grid;grid-template-columns:repeat(3,54px);gap:6px}
+#pad button{height:54px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad svg{width:24px;fill:currentColor;vertical-align:middle}
+</style>
+<header>
+<h1>Hardware practice bench</h1>
+<div role="tablist" aria-label="Workbench">
+<button role="tab" id="tab-lab" data-ws="lab">Breadboard</button><button role="tab" id="tab-car" data-ws="car">RC car</button><button role="tab" id="tab-hand" data-ws="hand">Robot hand</button>
+</div>
+</header>
+<main>
+<section id="stage" aria-label="3D bench">
+<canvas id="gl"></canvas>
+<div id="wait">Setting up the bench…</div>
+<div class="top"><div id="meter" role="status">Power off</div>
+<button id="track" hidden>Take it to the track</button><button id="view">Reset view</button><button id="power" aria-pressed="false">Power off</button></div>
+<div id="say" role="status" hidden></div><div id="tip" hidden></div>
+<div id="pad" hidden></div>
+<div id="tray" role="toolbar" aria-label="Tools and parts"></div>
+</section>
+<style>
+aside{overflow-y:auto;border-left:1px solid var(--line);padding:0 16px 24px}
+aside section{padding:16px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}
+aside section:last-child{border:0}
+aside h2{font-size:20px}h3{font-size:18px}
+label{display:grid;gap:4px;font-weight:500}
+select,input[type=text]{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:6px 10px;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--btn);height:32px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.dim{color:var(--dim);font-size:15px}
+.card{background:var(--soft);border-radius:10px;padding:14px;display:grid;gap:8px}
+.card.bad h3{color:var(--bad)}
+.card.win{background:#ffb000;color:#201400}.card.win button{background:#201400;color:#fff;border-color:#201400}
+#seq{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#seq li{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:8px;padding-left:12px}
+#seq li.on{background:#ffb000;color:#201400}
+#seq span{flex:1}#seq button{border:0;background:none;color:inherit;padding:6px 12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#fingers label{grid-template-columns:62px 1fr;align-items:center}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:56% minmax(0,1fr)}aside{border-left:0}#coachbox{order:-1}aside{display:grid;align-content:start}}
+@media(max-width:560px){h1{font-size:21px;width:100%}header{padding:8px 12px}[role=tablist]{width:100%}[role=tab]{flex:1;padding:6px}.top{inset:8px 8px auto}#meter,.top button{font-size:14px;padding:10px}#pad{grid-template-columns:repeat(3,46px);right:8px}#pad button{height:46px}}
+</style>
+<aside aria-label="Job and coach">
+<section><label for="job">Job<select id="job"></select></label><p id="goal"></p>
+<div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="restart">Start job over</button></div></section>
+<section id="coachbox"><h2>Coach</h2><div id="coach" style="display:grid;gap:10px" aria-live="polite"></div></section>
+<section id="insp" hidden><h2 id="iname"></h2><p id="iread" class="dim"></p><div id="ictl" style="display:grid;gap:8px"></div><div class="row" id="ibtn"></div></section>
+<section id="handbox" hidden><h2>Program the hand</h2>
+<div class="row"><button id="play" class="go">Run program</button><button id="loop" aria-pressed="false">Loop</button><button id="wipe">Clear steps</button></div>
+<ol id="seq"></ol>
+<p class="dim">Add a step</p><div class="row" id="adds"></div>
+<div id="fingers"></div><button id="keep">Add this finger position as a step</button></section>
+<section><h2>Try a mistake</h2><p class="dim">Loads a working build, breaks it on purpose and turns the power on.</p><div class="row" id="oops"></div></section>
+<section><h2>Connect by name</h2><p class="dim" id="howname"></p><form id="byname" style="display:grid;gap:8px"><div class="two"><label for="from">From<input type="text" id="from" list="terms" autocomplete="off"></label><label for="to">To<input type="text" id="to" list="terms" autocomplete="off"></label></div><datalist id="terms"></datalist><button id="addby">Connect</button></form>
+<div class="row"><button id="flow" aria-pressed="true">Show current flow</button><button id="snd" aria-pressed="false">Sound</button></div>
+<p class="dim">Drag empty space to orbit, scroll or pinch to zoom, right-drag to pan. Delete removes the selected part, Esc cancels. Values are simplified teaching models, so check a part's datasheet before you build for real.</p></section>
+</aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), V3=(x,y,z)=>new THREE.Vector3(x,y,z), clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* ---------- parts ---------- */
+const P={
+ wire:{n:'Wire',d:'Joins two points',s:'M2 15C8 2 30 2 36 15'},
+ res:{n:'Resistor',v:330,u:'Ω',opts:[10,100,220,330,470,1000,4700,10000],d:'Limits current',s:'M0 10h7l3-6 5 12 5-12 5 12 3-6h10'},
+ led:{n:'LED',pol:1,v:'red',opts:['red','amber','green','blue','white'],d:'First click is the + leg',s:'M0 10h12M12 3v14l12-7zM24 3v14M24 10h14M27 4l4-4M31 6l4-4'},
+ btn:{n:'Button',d:'Closed while pressed',s:'M0 14h12M26 14h12M10 8h18M19 8V2'},
+ pot:{n:'Knob',v:50,d:'0 to 10 kΩ variable resistor',s:'M0 12h6v-4h26v4h6M10 18L28 2M28 2l-6 1M28 2l-1 6'},
+ cap:{n:'Capacitor',pol:1,v:1000,u:'µF',opts:[10,100,470,1000,2200],d:'First click is the + leg',s:'M0 10h16M16 2v16M22 2c-3 5-3 11 0 16M20 10h18'},
+ dio:{n:'Diode',pol:1,d:'Current flows from first leg to second',s:'M0 10h12M12 3v14l13-7zM25 3v14M25 10h13'},
+ mot:{n:'Motor',d:'Small DC motor',s:'M0 10h9M29 10h9M29 10a10 9 0 1 1-20 0a10 9 0 1 1 20 0M15 14V6l4 5 4-5v8'},
+ buz:{n:'Buzzer',pol:1,d:'First click is the + leg',s:'M4 7h7l8-6v18l-8-6H4zM24 6c3 2 3 6 0 8M29 3c5 4 5 10 0 14'}
+};
+const LEDS={red:[0xff2a1a,1.9],amber:[0xffa000,2],green:[0x28e05a,2.2],blue:[0x3a7bff,3],white:[0xffffff,3]};
+const TOOLI={sel:'M10 2l16 9-7 2-3 6z',del:'M10 4l16 12M26 4L10 16',mtr:'M8 18V4h22v14zM19 14l6-6'};
+const ohm=v=>v>=1000?v/1000+' kΩ':v+' Ω';
+const amp=i=>{i=Math.abs(i);return i<.0005?'0 mA':i<1?(i*1000).toFixed(i<.01?1:0)+' mA':i.toFixed(1)+' A'};
+
+/* ---------- state ---------- */
+const FIN=['Thumb','Index','Middle','Ring','Little'],HP=['D3','D5','D6','D9','D10'];
+const blank=()=>({items:[],job:'',undo:[],redo:[]});
+const W={lab:blank(),car:blank(),hand:blank()};
+let ws='lab',power=false,tool='sel',start=null,sel=null,probes=[],uid=1,showFlow=true,sound=false,marks=[],markT=0;
+let dead={},heat={},Vg={},comp={},supply={},reset=0,brown=0,tripped=false,clock=0,seen={},won=false;
+let prog=null,loopOn=false,fing=[0,0,0,0,0],curF=[0,0,0,0,0],armT={p:0,y:0},arm={p:0,y:0},ball={s:'home'},running=-1,runT=0;
+const keys={f:0,b:0,l:0,r:0};
+const mot={mL:{w:0},mR:{w:0}};
+const POSE={Open:[0,0,0,0,0],Fist:[1,1,1,1,1],Point:[1,0,1,1,1],Peace:[1,0,0,1,1],'Thumbs up':[0,1,1,1,1],Pinch:[.6,.6,0,0,0]};
+const MOVE={'Reach down':{p:1},'Lift up':{p:0},'Turn to bin':{y:1},'Turn to ball':{y:0}};
+const PICK=['Open','Turn to ball','Reach down','Fist','Lift up','Turn to bin','Reach down','Open','Lift up','Turn to ball'].map(n=>({n}));
+prog=PICK.map(s=>({...s}));
+
+/* ---------- terminals ---------- */
+const T={lab:{},car:{},hand:{}};
+const term=(w,id,g,n,x,y,z)=>T[w][id]={id,g,n,p:V3(x,y,z)};
+const ROW={tp:-8.5,tn:-7.5,a:-5.5,b:-4.5,c:-3.5,d:-2.5,e:-1.5,f:1.5,g:2.5,h:3.5,i:4.5,j:5.5,bp:7.5,bn:8.5};
+for(const r in ROW)for(let c=1;c<=30;c++){const rail=r.length>1;
+ term('lab',r+c,rail?r:('abcde'.includes(r)?'T':'B')+c,rail?(r[1]=='p'?'+ rail ':'− rail ')+(r[0]=='t'?'(back) ':'(front) ')+c:'hole '+r+c,c-15.5,1.65,ROW[r])}
+const gOf=id=>T[ws][id].g, nm=id=>T[ws][id].n, isHole=id=>ws=='lab'&&!id.includes('.');
+
+/* ---------- jobs ---------- */
+const it=(t,a,b,v)=>({t,a,b,v});
+const FEED=[it('wire','bat.+','tp1'),it('wire','bat.-','tn1')];
+const LED1=[...FEED,it('wire','tp8','a8'),it('res','c8','c13',330),it('led','d13','d16','red'),it('wire','a16','tn16')];
+const swap=(l,i,x)=>l.map((q,k)=>k==i?x:q);
+const STEP={wire:'Run a wire',res:'Add a resistor',led:'Add an LED, + leg first',btn:'Add a button',pot:'Add a knob',cap:'Add a capacitor, + leg first',mot:'Add a motor',buz:'Add a buzzer, + leg first',dio:'Add a diode'};
+const lit=()=>W.lab.items.filter(i=>i.t=='led'&&!i.burnt&&i.i>.003&&i.i<.035).length;
+const pressed=()=>W.lab.items.some(i=>i.t=='btn'&&i.on);
+const JOBS={lab:[
+ {id:'led',g:'Build it',n:'Light one LED',d:'Current leaves battery +, passes the resistor and the LED, and returns to battery −. One wire is missing: close the loop.',ref:LED1,init:LED1.slice(0,5),ok:()=>lit()>0,win:'The loop is closed and the resistor holds the LED to a safe current.'},
+ {id:'btn',g:'Build it',n:'Light it with a button',d:'Put a push button in the loop so the LED lights only while you hold it.',ref:[...FEED,it('wire','tp5','a5'),it('btn','c5','c8'),it('res','d8','d13',330),it('led','e13','e16','green'),it('wire','a16','tn16')],ok:()=>{if(lit()&&pressed())seen.a=1;if(!lit()&&!pressed()&&seen.a)seen.b=1;return seen.b},win:'A button is just a gap in the loop that you can close.'},
+ {id:'blink',g:'Build it',n:'Blink from the controller',d:'The controller board runs a program that switches pin D9 on and off. Wire an LED and resistor from D9 to GND. The battery stays out of it.',ref:[it('wire','uno.D9','a20'),it('res','c20','c24',330),it('led','d24','d27','blue'),it('wire','a27','uno.GND')],ok:()=>{if(lit())seen.a=1;else if(seen.a)seen.b=1;return seen.b&&lit()&&!pressed()&&W.lab.items.some(i=>[i.a,i.b].some(x=>/uno\.D(9|10)/.test(x)))},win:'A program is now controlling real current.'},
+ {id:'two',g:'Build it',n:'Two LEDs, side by side',d:'Light two LEDs in parallel. Each gets its own resistor, so each has its own steady current.',ref:[...LED1,it('wire','tp20','a20'),it('res','c20','c24',330),it('led','d24','d27','green'),it('wire','a27','tn27')],ok:()=>lit()>1,win:'Each branch sees the full battery voltage and sets its own current.'},
+ {id:'knob',g:'Build it',n:'Dim an LED with a knob',d:'Put the knob in the loop, select it, and slide it from end to end.',ref:[...FEED,it('wire','tp5','a5'),it('pot','c5','c9',50),it('res','d9','d13',330),it('led','e13','e16','amber'),it('wire','a16','tn16')],ok:()=>{for(const i of W.lab.items)if(i.t=='led'&&W.lab.items.some(p=>p.t=='pot')){if(i.i>.012&&i.i<.035)seen.a=1;if(i.i>.0002&&i.i<.003)seen.b=1}return seen.a&&seen.b},win:'More resistance, less current, less light.'},
+ {id:'fade',g:'Build it',n:'Fade out with a capacitor',d:'Hold the button, then let go. The capacitor keeps feeding the LED until its charge runs out.',ref:[...FEED,it('wire','tp5','a5'),it('btn','c5','c8'),it('cap','b8','b16',1000),it('res','d8','d13',1000),it('led','e13','e16','red'),it('wire','a16','tn16')],ok:()=>{if(pressed()&&lit())seen.t=clock;return seen.t&&!pressed()&&lit()&&clock-seen.t>.25},win:'The capacitor stored charge and gave it back.'},
+ {id:'spin',g:'Build it',n:'Spin a motor',d:'Run the motor from the battery through a button.',ref:[...FEED,it('wire','tp6','a6'),it('btn','c6','c10'),it('mot','d10','d18'),it('wire','a18','tn18')],ok:()=>pressed()&&W.lab.items.some(i=>i.t=='mot'&&Math.abs(i.w||0)>.8),win:'Swap the motor legs and it spins the other way.'},
+ {id:'fshort',g:'Fix it',n:'The hot battery',d:'Somebody plugged in one wire too many. Turn the power on, watch what happens, then find the wire.',ref:LED1,init:[...LED1,it('wire','tp21','tn21')],ok:()=>lit()>0&&!bad(),win:'With the short gone, current takes the path you built.'},
+ {id:'fflip',g:'Fix it',n:'The LED that stays dark',d:'Everything is connected and nothing lights. Work out why.',ref:LED1,init:swap(LED1,4,it('led','d16','d13','red')),ok:()=>lit()>0&&!bad(),win:'LEDs conduct one way only. The + leg faces the battery +.'},
+ {id:'fpop',g:'Fix it',n:'The LED that pops',d:'It lights up very brightly, very briefly.',ref:LED1,init:swap(LED1,3,it('wire','c8','c13')),ok:()=>lit()>0&&!bad(),win:'The resistor drops the spare 7 volts so the LED does not have to.'},
+ {id:'frow',g:'Fix it',n:'The resistor that does nothing',d:'All the parts are there, yet the loop is open. Remember which holes are joined under the plastic.',ref:LED1,init:swap(LED1,3,it('res','b8','e8',330)),ok:()=>lit()>0&&!bad(),win:'The five holes in a column are one piece of metal. A part must bridge two columns.'},
+ {id:'f3',g:'Fix it',n:'Three mistakes at once',d:'Find all three. The last one only shows itself when the first two are fixed.',ref:LED1,init:swap(swap(swap(LED1,3,it('res','c8','c13',10)),4,it('led','d16','d13','red')),5,it('wire','a17','tn17')),ok:()=>lit()>0&&!bad(),win:'Three faults found on one board.'},
+ {id:'free',g:'Your own',n:'Free build',d:'Empty board, every part. The coach still watches for faults.',ref:[],init:[],ok:()=>false}
+]};
+const wires=l=>l.map(s=>{const[a,b]=s.split('>');return it('wire',a,b)});
+const CARW=wires(['bat.+>drv.VM','bat.->drv.GND','bat.+>uno.VIN','bat.->uno.GND','uno.D5>drv.IN1','uno.D6>drv.IN2','uno.D9>drv.IN3','uno.D10>drv.IN4','drv.OUT1>mL.+','drv.OUT2>mL.-','drv.OUT3>mR.+','drv.OUT4>mR.-']);
+const carOk=()=>{if(plan().length)return false;if(mot.mL.w>.6&&mot.mR.w>.6)seen.a=1;return seen.a};
+JOBS.car=[
+ {id:'finish',g:'Build it',n:'Finish the wiring',d:'The right motor still has no leads. Connect it to the driver, turn the power on and hold Forward.',init:CARW.slice(0,10),ok:carOk,win:'Both sides pull forward. Take it to the track.'},
+ {id:'scratch',g:'Build it',n:'Wire it from nothing',d:'Battery feeds the driver and the controller. The controller tells the driver what to do. The driver powers the motors.',init:[],ok:carOk,win:'Twelve wires, all in the right place.'},
+ {id:'lap',g:'Drive it',n:'Drive a lap',d:'The car is wired. Take it to the track and pass all eight gates in order.',init:CARW,ok:()=>lap.done>0,win:'Lap complete.'},
+ {id:'cspin',g:'Fix it',n:'It only spins in circles',d:'Hold Forward and watch the wheels. One side has a different idea of forward.',init:swap(swap(CARW,8,it('wire','drv.OUT2','mL.+')),9,it('wire','drv.OUT1','mL.-')),ok:carOk,win:'Reversing a motor is as easy as swapping its two leads.'},
+ {id:'cgnd',g:'Fix it',n:'Lights on, nobody home',d:'The motors never move, although the driver has power and the signal wires are in place.',init:CARW.filter((_,i)=>i!=3),ok:carOk,win:'A signal is a voltage between two points. Without a shared ground there is no second point.'},
+ {id:'crev',g:'Fix it',n:'Smoke on power-up',d:'The driver burns the moment the power goes on. Fix the cause before you replace it.',init:swap(swap(CARW,0,it('wire','bat.+','drv.GND')),1,it('wire','bat.-','drv.VM')),ok:carOk,win:'Always check + and − before the first power-up.'}
+];
+const HANDW=wires(['pack.+>bp1','pack.->bn1','uno.GND>bn2',...FIN.map((_,i)=>`uno.${HP[i]}>s${i}.S`),...FIN.map((_,i)=>`bp${i+3}>s${i}.V`),...FIN.map((_,i)=>`bn${i+3}>s${i}.G`)]);
+const handOk=()=>{if(plan().length)return false;if(curF.every(c=>c>.8))seen.a=1;return seen.a};
+JOBS.hand=[
+ {id:'hfin',g:'Build it',n:'Connect the thumb',d:'Four fingers are wired. The thumb servo needs three wires: signal, + and −. Then close the hand into a fist.',init:HANDW.filter((_,i)=>![3,8,13].includes(i)),ok:handOk,win:'All five servos answer. Now run the pick-up program.'},
+ {id:'hall',g:'Build it',n:'Wire all five servos',d:'Power goes through the two bars. Each servo gets its own signal pin.',init:[],ok:handOk,win:'Eighteen wires and every finger works.'},
+ {id:'pick',g:'Automate it',n:'Move the ball to the bin',d:'The hand is wired. Run the program, or write a better one, and get the ball into the bin.',init:HANDW,ok:()=>ball.s=='bin',win:'Picked, carried and dropped by your program.'},
+ {id:'hcross',g:'Fix it',n:'The wrong finger moves',d:'Ask for Point and look at which finger stays up.',init:swap(swap(HANDW,4,it('wire','uno.D5','s2.S')),5,it('wire','uno.D6','s1.S')),ok:handOk,win:'The program was fine. The wires were crossed.'},
+ {id:'hbrown',g:'Fix it',n:'The board keeps restarting',d:'The servos are fed from the controller’s own 5V pin. Move the fingers and watch.',init:swap(HANDW,0,it('wire','uno.5V','bp1')),ok:handOk,win:'Motors get their own supply. The controller only sends signals.'},
+ {id:'hgnd',g:'Fix it',n:'Fingers that twitch',d:'Power is fine, signal wires are fine, and the fingers only shiver.',init:HANDW.filter((_,i)=>i!=2),ok:handOk,win:'The shared ground gives every signal its zero.'}
+];
+const REFW={car:CARW,hand:HANDW};
+const NETS={car:[{h:'bat.+',t:['drv.VM','uno.VIN']},{h:'bat.-',t:['drv.GND','uno.GND']},...CARW.slice(4).map(w=>({h:w.a,t:[w.b]}))],
+ hand:[{h:'bp',t:['pack.+',...FIN.map((_,i)=>`s${i}.V`)]},{h:'bn',t:['pack.-','uno.GND',...FIN.map((_,i)=>`s${i}.G`)]},...HP.map((p,i)=>({h:'uno.'+p,t:[`s${i}.S`]}))]};
+const OOPS={
+ lab:[['Short the battery',l=>[...l,it('wire','tp21','tn21')]],['Leave out the resistor',l=>swap(l,3,it('wire','c8','c13'))],['Put the LED in backwards',l=>swap(l,4,it('led','d16','d13','red'))],['Miss by one hole',l=>swap(l,5,it('wire','a17','tn17'))],['Reverse a capacitor',l=>[...l,it('cap','e16','e8',1000)]]],
+ car:[['Swap one motor’s leads',()=>job('cspin').init],['Reverse the battery',()=>job('crev').init],['Skip the shared ground',()=>job('cgnd').init],['Short + to −',l=>[...l,it('wire','drv.VM','drv.GND')]],['Motor straight on a pin',l=>swap(swap(l,8,it('wire','uno.D5','mL.+')),9,it('wire','uno.GND','mL.-'))]],
+ hand:[['Cross two signals',()=>job('hcross').init],['Power servos from 5V pin',()=>job('hbrown').init],['Skip the shared ground',()=>job('hgnd').init],['Reverse one servo',l=>swap(swap(l,9,it('wire','bn4','s1.V')),14,it('wire','bp4','s1.G'))],['Short the bars',l=>[...l,it('wire','bp8','bn8')]]]
+};
+const job=id=>JOBS[ws].find(j=>j.id==id)||JOBS[ws][0], J=()=>job(W[ws].job);
+
+/* ---------- circuit solver: nodal analysis, Newton for diodes ---------- */
+function solve(els,n,x){
+ const G=Array.from({length:n},()=>new Float64Array(n+1));
+ const g=(a,b,c,i)=>{G[a][a]+=c;G[b][b]+=c;G[a][b]-=c;G[b][a]-=c;G[a][n]-=i;G[b][n]+=i};
+ const sp=(e,v)=>{const s=.04,u=(v-e.vf)/s,k=1/e.r;return u>40?[k*(v-e.vf),k]:u<-40?[0,1e-9]:[k*s*Math.log1p(Math.exp(u)),k/(1+Math.exp(-u))+1e-9]};
+ const nl=els.some(e=>e.k=='D');
+ for(let q=0;q<(nl?80:1);q++){
+  for(let r=0;r<n;r++){G[r].fill(0);G[r][r]=1e-9}
+  for(const e of els){
+   if(e.k=='R')g(e.a,e.b,1/e.r,0);
+   else if(e.k=='V')g(e.a,e.b,1/e.r,-e.v/e.r);
+   else if(e.k=='C'){const c=e.c/e.dt;g(e.a,e.b,c,-c*e.v0)}
+   else{const v=x[e.a]-x[e.b],[i,d]=sp(e,v);g(e.a,e.b,d,i-d*v)}
+  }
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(G[r][c])>Math.abs(G[p][c]))p=r;
+   [G[c],G[p]]=[G[p],G[c]];const d=G[c][c]||1e-12;
+   for(let r=c+1;r<n;r++){const f=G[r][c]/d;if(f)for(let k=c;k<=n;k++)G[r][k]-=f*G[c][k]}}
+  const y=new Float64Array(n);let m=0;
+  for(let r=n-1;r>=0;r--){let s=G[r][n];for(let k=r+1;k<n;k++)s-=G[r][k]*y[k];y[r]=s/(G[r][r]||1e-12)}
+  const damp=q>25?.5:1;
+  for(let r=0;r<n;r++){const d=(y[r]-x[r])*damp;m=Math.max(m,Math.abs(d));x[r]+=d}
+  if(m<1e-6)break;
+ }
+ for(const e of els){const v=x[e.a]-x[e.b];e.vd=v;e.i=e.k=='R'?v/e.r:e.k=='V'?(v-e.v)/e.r:e.k=='C'?(v-e.v0)*e.c/e.dt:sp(e,v)[0]}
+}
+const vt=(a,b)=>(Vg[gOf(a)]??0)-(Vg[gOf(b)]??0);
+const cook=(id,rate,dt)=>{heat[id]=clamp((heat[id]||0)+(rate>0?Math.min(rate,3):-.6)*dt,0,1);return heat[id]>=1};
+const where=id=>T[ws][id].p;
+const motorStep=(m,i,dt)=>{m.w=(m.w||0);m.w+=(i-.15*m.w)*4*dt;if(Math.abs(m.w)<.002)m.w=0};
+function kill(id,at,msg){if(dead[id])return;dead[id]=1;puff(at,14);spark(at,18);pop();say(msg)}
+const LIM={'bat':()=>ws=='lab'?3:9,'pack':()=>9};
+let pinOut={};
+function step(dt){
+ clock+=dt;const els=[],nodes={};let n=0;
+ const N=id=>{const g=T[ws][id].g;return nodes[g]??(nodes[g]=n++)};
+ const add=(k,a,b,o)=>{const e={k,a:N(a),b:N(b),...o};els.push(e);return e};
+ const L=W[ws].items;
+ for(const i of L){i.e=null;
+  if(i.burnt){i.i=0;N(i.a);N(i.b);continue}
+  const a=i.a,b=i.b;
+  if(i.t=='wire')i.e=add('R',a,b,{r:.01});
+  if(i.t=='res')i.e=add('R',a,b,{r:i.v});
+  if(i.t=='btn'){N(a);N(b);i.e=i.on?add('R',a,b,{r:.05}):null}
+  if(i.t=='pot')i.e=add('R',a,b,{r:1+100*(100-i.v)});
+  if(i.t=='led')i.e=add('D',a,b,{vf:LEDS[i.v][1],r:10});
+  if(i.t=='dio')i.e=add('D',a,b,{vf:.7,r:.1});
+  if(i.t=='cap')i.e=add('C',a,b,{c:i.v*1e-6,dt,v0:i.vc||0});
+  if(i.t=='mot')i.e=add('V',a,b,{v:5.4*(i.w||0),r:3});
+  if(i.t=='buz')i.e=add('D',a,b,{vf:1.5,r:300});
+ }
+ // supplies
+ const src=[];
+ const bat=(id,v,r)=>{N(id+'.+');N(id+'.-');if(power)src.push([id,add('V',id+'.+',id+'.-',{v,r})])};
+ if(ws=='lab')bat('bat',9,1.5);if(ws=='car')bat('bat',7.4,.15);if(ws=='hand')bat('pack',6,.15);
+ // controller
+ if(reset>0)reset-=dt;
+ const usb=ws!='car',alive=power&&!dead.uno&&reset<=0&&(usb||vt('uno.VIN','uno.GND')>5);
+ pinOut={};
+ if(ws=='lab'){const k=clock%1<.5;pinOut={D3:1,D9:+k,D10:+!k}}
+ if(ws=='car'){const l=clamp(keys.f-keys.b-(keys.l-keys.r),-1,1),r=clamp(keys.f-keys.b+(keys.l-keys.r),-1,1);pinOut={D5:+(l>0),D6:+(l<0),D9:+(r>0),D10:+(r<0)}}
+ if(ws=='hand')for(const p of HP)pinOut[p]=1;
+ N('uno.5V');N('uno.GND');let five=null;const pe=[];
+ if(ws=='car')add('R','uno.VIN','uno.GND',{r:200});
+ if(alive){five=add('V','uno.5V','uno.GND',{v:5,r:.3});for(const p in pinOut)if(!dead['uno.'+p])pe.push([p,pinOut[p]?add('R','uno.5V','uno.'+p,{r:40}):add('R','uno.'+p,'uno.GND',{r:40})])}
+ // car driver and motors
+ let sw=[];const me={};
+ if(ws=='car'){
+  if(!dead.drv){const on=vt('drv.VM','drv.GND')>4.5;
+   add('D','drv.GND','drv.VM',{vf:.7,r:.3});add('R','drv.VM','drv.GND',{r:2000});
+   for(let i=1;i<5;i++){const hi=on&&vt('drv.IN'+i,'drv.GND')>2.5;add('R','drv.IN'+i,'drv.GND',{r:1e4});if(on)sw.push(hi?add('R','drv.VM','drv.OUT'+i,{r:.5}):add('R','drv.OUT'+i,'drv.GND',{r:.5}))}}
+  for(const m in mot)me[m]=add('V',m+'.+',m+'.-',{v:5.4*mot[m].w,r:3});
+ }
+ const se=[];
+ if(ws=='hand')for(let i=0;i<5;i++){N(`s${i}.V`);N(`s${i}.G`);add('R',`s${i}.S`,`s${i}.G`,{r:1e4});
+  if(!dead['s'+i]){se[i]=add('R',`s${i}.V`,`s${i}.G`,{r:srv[i].busy?12:400});add('D',`s${i}.G`,`s${i}.V`,{vf:.7,r:2})}}
+ // solve
+ const x=new Float64Array(n);for(const g in nodes)x[nodes[g]]=Vg[g]||0;
+ solve(els,n,x);
+ // reference each island to its own ground
+ const up=[...Array(n).keys()],find=a=>up[a]==a?a:up[a]=find(up[a]);
+ for(const e of els)up[find(e.a)]=find(e.b);
+ const ref={};for(const q of ['pack.-','bat.-','uno.GND'])if(T[ws][q]){const k=nodes[gOf(q)],r=find(k);ref[r]??=x[k]; }
+ for(const g in nodes)ref[find(nodes[g])]??=Math.min(...x.filter((_,k)=>find(k)==find(nodes[g])));
+ Vg={};comp={};for(const g in nodes){const k=nodes[g],r=find(k);Vg[g]=x[k]-ref[r];comp[g]=r}
+ // consequences
+ for(const i of L){i.i=i.e?i.e.i:0;i.vd=vt(i.a,i.b);
+  const at=mid(i);
+  const blow=(m)=>{i.burnt=1;puff(at,12);spark(at,i.t=='cap'?30:14);pop();look(i);say(m);touch()};
+  if(i.t=='wire'){i.hot=clamp((i.hot||0)+(Math.abs(i.i)>(ws=='lab'?2.6:8)?1.2:-.8)*dt,0,1);if(i.hot>.3&&Math.random()<dt*9)puff(at,1)}
+  if(i.burnt)continue;
+  if(i.t=='led'&&cook(i.id,i.i>.035?i.i/.035-1:-1,dt))blow('The LED burnt out at '+amp(i.peak||i.i)+'. About 20 mA is normal.');
+  if(i.t=='led')i.peak=Math.max(i.i,(i.peak||0)*(1-dt));
+  if(i.t=='res'||i.t=='pot'){const w=i.i*i.i*(i.t=='res'?i.v:1+100*(100-i.v)),m=i.t=='res'?.4:.5;i.w_=w;if(w>m&&Math.random()<dt*8)puff(at,1);if(cook(i.id,w>m?(w/m-1)*.6+.1:-1,dt))blow(`The ${P[i.t].n.toLowerCase()} burnt out turning ${w.toFixed(1)} W into heat.`)}
+  if(i.t=='cap'){i.vc=i.vd;if(cook(i.id,i.vd<-1.5?1.4:-1,dt))blow('The capacitor burst. It was connected backwards.')}
+  if(i.t=='dio'&&cook(i.id,i.i>1.5?1:-1,dt))blow('The diode burnt out: too much current.');
+  if(i.t=='mot')motorStep(i,i.i,dt);
+ }
+ for(const[id,e]of src){const I=-e.i;supply={v:e.vd,i:I,id};const lim=LIM[id]();
+  if(I>lim){if(Math.random()<dt*16)puff(where(id+'.+').clone().add(V3(0,2,0)),1);if(Math.random()<dt*8)spark(where(id+'.+'),4)}
+  if(cook(id,I>lim?.45:-1,dt)){heat[id]=.4;tripped=true;setPower(false);say('Bench safety cut-out: the battery was overheating.');pop()}}
+ if(!power)supply={v:0,i:0};
+ if(brown>0)brown-=dt;
+ if(five){if(-five.i>.75){if(cook('usb',3,dt*3)){reset=1.2;brown=3;heat.usb=0;say('The controller’s supply collapsed and it is restarting.')}}else cook('usb',-1,dt);
+  if(five.i>.25&&cook('uno',2,dt))kill('uno',where('uno.5V'),'The controller burnt out: a higher voltage was pushed into its 5V pin.');
+  if(ws=='lab'&&!(supply.i>.0005)&&-five.i>.0005)supply={v:five.vd,i:-five.i,id:'usb'}}
+ for(const[p,e]of pe)if(cook('uno.'+p,Math.abs(e.i)>.04?1.2:-1,dt))kill('uno.'+p,where('uno.'+p),`Pin ${p} burnt out. A pin can supply about 20 mA, never a motor or a short.`);
+ if(ws=='car'){
+  if(power&&vt('uno.VIN','uno.GND')<-1&&cook('uno',2,dt))kill('uno',where('uno.VIN'),'The controller burnt out: its supply is reversed.');
+  if(!dead.drv&&power&&(vt('drv.VM','drv.GND')<-.5||sw.some(e=>Math.abs(e.i)>4.5))){if(cook('drv',1.8,dt))kill('drv',where('drv.VM'),vt('drv.VM','drv.GND')<-.5?'The motor driver burnt out: + and − are reversed.':'The motor driver burnt out: its outputs are shorted.')}
+  for(const m in mot){mot[m].i=me[m].i;motorStep(mot[m],me[m].i,dt)}
+ }
+ if(ws=='hand'){for(let i=0;i<5;i++){const s=srv[i],v=vt(`s${i}.V`,`s${i}.G`);s.busy=false;s.shake=0;
+   if(dead['s'+i])continue;
+   if(v<-.5&&power){if(cook('s'+i,1.8,dt))kill('s'+i,where(`s${i}.V`),`The ${FIN[i].toLowerCase()} servo burnt out: + and − are reversed.`);continue}
+   if(v<4||!power)continue;
+   const p=alive&&HP.findIndex(q=>!dead['uno.'+q]&&linked('uno.'+q,`s${i}.S`));
+   if(p!==false&&p>=0){if(vt(`s${i}.S`,`s${i}.G`)>2.5){const d=fing[p]-curF[i];if(Math.abs(d)>.004){s.busy=true;curF[i]+=clamp(d,-1.9*dt,1.9*dt)}}else s.shake=1}}}
+ aliveNow=alive;
+}
+let aliveNow=false;const srv=FIN.map(()=>({busy:false,shake:0}));
+// connectivity over wires only
+let uf=null;
+function links(){if(uf)return uf;const u={},f=g=>{u[g]??=g;return u[g]==g?g:u[g]=f(u[g])};for(const i of W[ws].items)if(i.t=='wire')u[f(gOf(i.a))]=f(gOf(i.b));return uf=f}
+const linked=(a,b)=>links()(gOf(a))==links()(gOf(b));
+
+/* ---------- coach ---------- */
+const same=(s,i)=>s.t==i.t&&((gOf(s.a)==gOf(i.a)&&gOf(s.b)==gOf(i.b))||(!P[s.t].pol&&gOf(s.a)==gOf(i.b)&&gOf(s.b)==gOf(i.a)))&&(s.t!='res'||(i.v>=s.v/2.2&&i.v<=s.v*4));
+const cap1=s=>s[0].toUpperCase()+s.slice(1);
+function hub(net,from){ // a free place on the net's hub
+ if(T[ws][net.h])return net.h;
+ for(let k=1;k<=8;k++)if(!W[ws].items.some(i=>i.a==net.h+k||i.b==net.h+k))return net.h+k;return net.h+1}
+const netOf=id=>{const g=gOf(id);return NETS[ws].findIndex(n=>n.h==g||n.t.includes(id))};
+function plan(){ // car and hand: compare with the wiring plan
+ if(ws=='lab')return[];const out=[],N=NETS[ws],used=new Set();
+ for(const m of ws=='car'?['mL','mR']:[]){const o=m=='mL'?[1,2]:[3,4],w1=W.car.items.find(i=>join(i,m+'.+','drv.OUT'+o[1])),w2=W.car.items.find(i=>join(i,m+'.-','drv.OUT'+o[0]));
+  if(w1&&w2){used.add(w1).add(w2);const s=m=='mL'?'left':'right';out.push({k:'rev'+m,s:4,h:`The ${s} motor runs backwards`,p:`Its two leads are swapped, so current flows through it the wrong way. Forward on one side and reverse on the other makes the car spin on the spot.`,m:[m+'.+',m+'.-'],f:['Swap its leads',()=>edit(()=>{const fix=(w,x)=>{if(w.a.startsWith(m))w.a=x;else w.b=x};fix(w1,m+'.-');fix(w2,m+'.+')})]})}}
+ for(const w of W[ws].items){if(used.has(w))continue;const a=netOf(w.a),b=netOf(w.b);if(a==b||a<0||b<0)continue;
+  const pw=[a,b].sort().join()=='0,1',mv=[w.a,w.b].find(x=>!isSrc(x))||w.b,home=N[netOf(mv)],ot=w.a==mv?w.b:w.a,right=T[ws][mv].g==home.h||mv==home.h?null:hub(home);
+  let h=`${cap1(nm(mv))} is on the wrong terminal`,p=`It is joined to ${nm(ot)}.`;
+  if(pw){h=`${cap1(nm(w.a))} is wired to ${nm(w.b)}`;p='This joins the + side to the − side. Depending on the path, that is a short circuit or a part fed backwards, and both make smoke.'}
+  else if(ot=='uno.5V'||mv=='uno.5V'){h='';}
+  else if(ws=='hand'&&mv.endsWith('.S'))p=`So when the program moves the ${FIN[HP.indexOf(ot.slice(4))]?.toLowerCase()||'other'} finger, the ${FIN[+mv[1]].toLowerCase()} moves instead.`;
+  else if(/^m[LR]/.test(mv)&&ot.startsWith('uno'))p='A motor needs hundreds of milliamps. A controller pin can give about 20 before it burns. The driver exists to do this job.';
+  if(!h)continue;
+  out.push({k:'wrong'+w.id,s:4,h,p:p+(right?` It belongs on ${nm(right)}.`:' Take this wire out.'),m:[w.a,w.b],it:w,f:right?['Move it',()=>edit(()=>{if(w.a==mv)w.b=right;else w.a=right})]:['Take it out',()=>edit(()=>drop(w))]})}
+ if(ws=='hand'){const w=W.hand.items.find(i=>[i.a,i.b].includes('uno.5V'));if(w&&links()(gOf('uno.5V'))==links()('bp')){const both=linked('pack.+','bp1');out.push({k:'5v',s:4,h:'The servos are drinking from the controller',p:'Five moving servos want over 2 amps. The controller’s 5V pin can give about half an amp, so its voltage collapses and it restarts. Feed the + bar from the 6 V pack.',m:[w.a,w.b],it:w,f:[both?'Take it out':'Move it to the pack',()=>edit(()=>{if(both)drop(w);else if(w.a=='uno.5V')w.a='pack.+';else w.b='pack.+'})]})}}
+ for(const n of N)for(const t of n.t){const hid=T[ws][n.h]?n.h:n.h+1;if(linked(t,hid))continue;if(out.some(o=>o.m.includes(t)))continue;
+  const h=hub(n);let p='';
+  if(t=='uno.GND')p='The controller and the '+(ws=='car'?'driver':'servos')+' need a shared ground. Without it a signal has nothing to be measured against, and it is ignored.';
+  else if(/IN\d/.test(t))p='This carries the controller’s command to the driver.';
+  else if(/^m/.test(t))p='The driver sends motor current down this lead.';
+  else if(/\.S$/.test(t))p='The signal wire tells the servo which angle to hold.';
+  else p='This is part of the power path.';
+  out.push({k:'miss'+t,s:1,h:`Connect ${nm(h)} to ${nm(t)}`,p,m:[h,t],f:['Do it for me',()=>edit(()=>put('wire',h,t))]})}
+ return out}
+const isSrc=x=>/^(bat|pack|bp|bn|uno|drv\.OUT)/.test(x);
+const join=(i,a,b)=>(i.a==a&&i.b==b)||(i.a==b&&i.b==a);
+function shorted(p,m){ // low-resistance path between two terminals
+ const L=W[ws].items.filter(i=>!i.burnt&&(i.t=='wire'||(i.t=='btn'&&i.on)||(i.t=='res'&&i.v<=1)));
+ const from={[gOf(p)]:null},q=[gOf(p)];
+ while(q.length){const g=q.shift();if(g==gOf(m)){const r=[];let c=g;while(from[c]){r.push(from[c].i);c=from[c].g}return r}
+  for(const i of L)for(const[a,b]of[[i.a,i.b],[i.b,i.a]])if(gOf(a)==g&&!(gOf(b) in from)){from[gOf(b)]={g,i};q.push(gOf(b))}}
+ return null}
+function findings(){
+ const L=W[ws].items,out=plan(),ref=ws=='lab'?(W.lab.ref||J().ref):[];
+ const B=ws=='hand'?'pack':'bat';
+ for(const[p,m,n]of[[B+'.+',B+'.-','battery'],['uno.5V','uno.GND','controller']]){const path=shorted(p,m);if(!path)continue;
+  const cul=path.find(i=>out.some(o=>o.it==i))||path.find(i=>ws=='lab'&&!ref.some(s=>same(s,i)))||path.find(i=>!/\./.test(i.a+i.b))||path[0];
+  out.splice(0,out.length,...out.filter(o=>o.it!=cul));
+  out.push({k:'short'+n,s:5,h:`Short circuit across the ${n}`,p:`${path.length>1?'These wires make':'This wire makes'} a path from + to − with nothing in it to limit the current, so it takes everything the ${n} can give${power&&supply.i>1?': '+amp(supply.i)+' right now':''}. Wires get hot enough to burn skin. On a real bench, disconnect the ${n} first.`,m:[cul.a,cul.b],it:cul,f:['Take that wire out',()=>edit(()=>drop(cul))]})}
+ if(ws=='lab'){
+  const deg={};for(const i of L){for(const g of [gOf(i.a),gOf(i.b)])(deg[g]??=[]).push(i)}
+  for(const i of L){const name=P[i.t].n,ends=[i.a,i.b];
+   const refit=ref.find(s=>s.t==i.t&&!L.some(j=>same(s,j)));
+   if(i.burnt){out.push({k:'burnt'+i.id,s:3,h:`The ${i.t=='led'?'LED':name.toLowerCase()} is dead`,p:'A burnt part is an open gap in the loop. Fix the cause first, then swap in a new one.',m:ends,it:i,f:['Fit a new one',()=>{i.burnt=0;heat[i.id]=0;i.peak=0;look(i);touch()}]})}
+   if(gOf(i.a)==gOf(i.b)){out.push({k:'same'+i.id,s:4,h:`Both legs of the ${name=='LED'?name:name.toLowerCase()} are in one column`,p:'The five holes in a column are joined under the plastic, so current walks straight past this part. Move one leg to another column.',m:ends,it:i,f:refit?['Move one leg',()=>edit(()=>{i.a=freeIn(refit.a,i);i.b=freeIn(refit.b,i)})]:['Take it out',()=>edit(()=>drop(i))]});continue}
+   if(i.t=='led'){
+    const over=!i.burnt&&i.i>.035,bare=()=>{ // resistor somewhere in series on either leg
+      const seenG=new Set(),walk=(g,d)=>{if(d>5||seenG.has(g))return null;seenG.add(g);for(const j of deg[g]||[]){if(j==i)continue;if(j.t=='res'||j.t=='pot')return j;if(j.t=='wire'||j.t=='btn'){if(/^(tp|tn|bp|bn)$|\./.test(g))continue;const r=walk(gOf(j.a)==g?gOf(j.b):gOf(j.a),d+1);if(r)return r}}return null};return walk(gOf(i.a),0)||walk(gOf(i.b),0)};
+    if(over||i.burnt){const r=bare();
+     if(!r)out.push({k:'nores'+i.id,s:4,h:'This LED has no resistor',p:'Above its working voltage an LED hardly resists current at all. Without a resistor it takes far more than its 20 mA and burns out in under a second.',m:ends,it:i,f:['Add a 330 Ω resistor',()=>edit(()=>addRes(i,ref))]});
+     else if(r.t=='res'&&r.v<200)out.push({k:'low'+i.id,s:4,h:`${ohm(r.v)} is too small for this LED`,p:`About 7 volts are left over for the resistor. 7 V ÷ ${r.v} Ω is ${amp(7/r.v)}, and the LED wants about 20 mA. 7 V ÷ 330 Ω gives 21 mA.`,m:[r.a,r.b],it:r,f:['Change it to 330 Ω',()=>edit(()=>{r.v=330;r.burnt=0})]})}
+    if(i.vd<-1.2)out.push({k:'flip'+i.id,s:4,h:'This LED is in backwards',p:'An LED passes current from its + leg to its − leg only. The higher voltage is on the − leg, so it blocks and stays dark. Turning it round fixes it.',m:ends,it:i,f:['Turn it round',()=>edit(()=>{[i.a,i.b]=[i.b,i.a]})]})}
+   if(i.t=='cap'&&i.vd<-.8)out.push({k:'cflip'+i.id,s:4,h:'This capacitor is in backwards',p:'Electrolytic capacitors have a + and a − leg. Reversed, the insulation inside breaks down, it heats up and it bursts.',m:ends,it:i,f:['Turn it round',()=>edit(()=>{[i.a,i.b]=[i.b,i.a]})]});
+   if((i.t=='buz'||i.t=='dio')&&i.vd<-1.5)out.push({k:'bflip'+i.id,s:2,h:`The ${name.toLowerCase()} is blocking`,p:i.t=='buz'?'Its + leg is on the lower voltage, so it stays silent.':'Current can only pass from its first leg to its second. That may be what you want.',m:ends,it:i,f:['Turn it round',()=>edit(()=>{[i.a,i.b]=[i.b,i.a]})]});
+   const loose=ends.find(e=>!e.includes('.')&&deg[gOf(e)].length<2);
+   if(loose&&L.length>3){const other=loose==i.a?i.b:i.a,fix=refit&&[refit.a,refit.b].some(x=>gOf(x)==gOf(other))?refit:i.t=='wire'?refit:null;
+    if(fix&&!ref.some(s=>same(s,i)))out.push({k:'loose'+i.id,s:2,h:`This ${name=='LED'?name:name.toLowerCase()} leads nowhere`,p:`${cap1(nm(loose))} is in a column with nothing else in it, so the loop is open there and no current can flow. Being one hole off is the most common breadboard mistake.`,m:ends,it:i,f:['Move it over',()=>edit(()=>{const x=fix.a,y=fix.b;i.a=freeIn(x,i);i.b=freeIn(y,i)})]})}
+  }
+  const hard=out.some(o=>o.s>1);
+  const st=ref.find(s=>!L.some(i=>same(s,i)));
+  if(st&&!hard)out.push({k:'step'+st.a+st.b,s:1,h:`${STEP[st.t]}${st.t=='res'?' of '+ohm(st.v):''}`,p:`From ${nm(st.a)} to ${nm(st.b)}. Any free hole in the same column works just as well.`,m:[st.a,st.b],f:['Do it for me',()=>edit(()=>put(st.t,freeIn(st.a),freeIn(st.b),st.v))]});
+ }
+ for(const d in dead){const s=d[0]=='s'?`${FIN[+d[1]]} servo`:d=='drv'?'Motor driver':d=='uno'?'Controller':'Controller pin '+d.slice(4);out.push({k:'dead'+d,s:3,h:`${s} is burnt out`,p:'It will not recover. Fix what killed it, then fit a new one.',m:d.includes('.')?[d]:[d=='drv'?'drv.VM':d=='uno'?'uno.GND':d+'.V'],f:['Fit a new one',()=>{delete dead[d];heat[d]=0;touch()}]})}
+ if(brown>0&&!out.some(o=>o.k=='5v'||o.s==5))out.push({k:'brown',s:3,h:'The controller restarted',p:'Something pulled more current from its 5V pin than it can supply.',m:['uno.5V']});
+ return out.sort((a,b)=>b.s-a.s)}
+const bad=()=>findings().some(f=>f.s>1);
+function freeIn(id,me){if(id.includes('.'))return id;const g=gOf(id),busy=h=>W.lab.items.some(i=>i!=me&&(i.a==h||i.b==h));if(!busy(id))return id;return Object.keys(T.lab).find(h=>T.lab[h].g==g&&!busy(h))||id}
+function addRes(led,ref){const L=W.lab.items,s=ref.find(s=>s.t=='res'),w=s&&L.find(i=>i.t=='wire'&&gOf(i.a)==gOf(s.a)&&gOf(i.b)==gOf(s.b));
+ led.burnt=0;if(w){w.t='res';w.v=330;return}
+ const c=+(led.a.match(/\d+/)||[15])[0],side='fghij'.includes(led.a[0])?'B':'T',r=side=='T'?['d','b']:['i','g'];
+ const free=[...Array(30).keys()].map(k=>k+1).sort((x,y)=>Math.abs(x-c-4)-Math.abs(y-c-4)).find(k=>!L.some(i=>[i.a,i.b].some(h=>!h.includes('.')&&T.lab[h].g==side+k)));
+ if(!free)return;const old=led.a;led.a=r[0]+free;put('res',old,r[1]+free,330)}
+
+/* ---------- editing ---------- */
+const plain=l=>l.map(({t,a,b,v,id})=>({t,a,b,v,id}));
+const load=l=>l.map(i=>({t:i.t,a:i.a,b:i.b,v:i.v,id:i.id||uid++}));
+function put(t,a,b,v){const i={id:uid++,t,a,b,v:v??P[t].v};W[ws].items.push(i);return i}
+const drop=i=>{W[ws].items=W[ws].items.filter(q=>q!=i);if(sel==i)sel=null};
+function edit(fn){const w=W[ws];w.undo.push(plain(w.items));if(w.undo.length>80)w.undo.shift();w.redo=[];fn();touch()}
+function hist(f,t){const w=W[ws];if(!w[f].length)return;w[t].push(plain(w.items));const old=w.items;w.items=load(w[f].pop());for(const i of w.items){const o=old.find(q=>q.id==i.id&&q.t==i.t);if(o){i.burnt=o.burnt}}sel=null;touch()}
+function touch(){uf=null;brown=0;rebuild();coachNow=0;showSel();save();$('undo').disabled=!W[ws].undo.length;$('redo').disabled=!W[ws].redo.length}
+function connect(t,a,b){
+ if(a==b)return say('Pick two different points.');
+ for(const h of[a,b])if(isHole(h)&&W.lab.items.some(i=>i.a==h||i.b==h))return say(`${cap1(nm(h))} is full. Any free hole in the same column or rail is the same connection.`);
+ edit(()=>{sel=put(t,a,b)});if(t!='wire')showSel()}
+function openJob(id,items){const w=W[ws];w.job=id;const j=job(id);w.ref=items&&ws=='lab'?LED1:null;w.items=load((items||j.init||[]).map(i=>({...i})));w.undo=[];w.redo=[];fresh();setPower(j.g=='Drive it'||j.g=='Automate it'||id=='led'||id=='finish'||id=='hfin'||!!items);
+ $('job').value=id;$('goal').textContent=j.d;touch()}
+function fresh(){hover=drag=null;$('tip').hidden=$('say').hidden=true;for(const q of[...smoke,...sparks]){q.l=0;q.s.visible=false}dead={};heat={};Vg={};seen={};won=false;reset=brown=0;tripped=false;start=null;sel=null;probes=[];marks=[];for(const m in mot)mot[m].w=0;fing=[0,0,0,0,0];curF=[0,0,0,0,0];arm={p:0,y:0};armT={p:0,y:0};ball={s:'home'};running=-1;lap={n:0,t:0,done:0,best:lap.best};if(ws=='car'&&onTrack)setTrack(false);syncF()}
+let lap={n:0,t:0,done:0,best:0};
+let saveT=0;const pack=()=>({ws,uid,sound,prog,w:Object.fromEntries(Object.entries(W).map(([k,w])=>[k,{job:w.job,items:plain(w.items),ref:!!w.ref}]))});
+function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('bench1',JSON.stringify(pack()))}catch{}},300)}
+const okItem=(k,i)=>i&&P[i.t]&&T[k][i.a]&&T[k][i.b]&&(k=='lab'||i.t=='wire')&&(!P[i.t].opts||P[i.t].opts.includes(i.v));
+
+/* ---------- 3D scene ---------- */
+let R,scene,cam,orb,sun,mat3,root={},car,itemsG={},meshes=new Map(),dots,rings=[],band,smoke=[],sparks=[],trackG,onTrack=false,gates=[],cones=[],handG,wrist,fingers=[],ballM,armBase,spinners=[],stand;
+const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+const col=(c,o={})=>new THREE.MeshStandardMaterial({roughness:.6,...o,color:lin(c),emissive:lin(o.emissive||0)});
+const M={};
+function canvasTex(w,h,s,draw){const c=document.createElement('canvas');c.width=w*s;c.height=h*s;const x=c.getContext('2d');x.scale(s,s);x.textAlign='center';x.textBaseline='middle';draw(x);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;return t}
+function mesh(g,m,x=0,y=0,z=0,p){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p&&p.add(o);return o}
+const box=(w,h,d,m,x,y,z,p)=>mesh(new THREE.BoxGeometry(w,h,d),m,x,y,z,p);
+const cyl=(r,h,m,x,y,z,p,r2=r,s=28)=>mesh(new THREE.CylinderGeometry(r2,r,h,s),m,x,y,z,p);
+function slab(w,h,d,c,x,y,z,p,s,draw){const side=col(c),t=canvasTex(w,d,s,q=>{q.fillStyle='#'+new THREE.Color(c).getHexString();q.fillRect(0,0,w,d);q.translate(w/2,d/2);draw(q)});
+ return mesh(new THREE.BoxGeometry(w,h,d),[side,side,new THREE.MeshStandardMaterial({map:t,roughness:.6}),side,side,side],x,y,z,p)}
+const txt=(q,s,x,y,z,c='#fff',w=600)=>{q.fillStyle=c;q.font=`${w} ${z}px "Barlow Semi Condensed",Barlow,sans-serif`;q.fillText(s,x,y)};
+// a module with labelled terminals; pins: [id,label,x,z,labelDx,labelDz]
+function module(w,id,name,c,x,z,wd,dp,h,y,parent,pins,deco){
+ slab(wd,h,dp,c,x,y+h/2,z,parent,48,q=>{deco&&deco(q);for(const[,l,px,pz,dx=0,dz=1.15]of pins)txt(q,l,px+dx,pz+dz,.95)});
+ for(const[t,l,px,pz]of pins){cyl(.42,.7,M.brass,x+px,y+h+.3,z+pz,parent,.42,6);mesh(new THREE.TorusGeometry(.2,.09,6,12),M.dark,x+px,y+h+.66,z+pz,parent).rotation.x=Math.PI/2;term(w,id+'.'+t,id+'.'+t,`${name} ${l}`,x+px,y+h+.65,z+pz)}}
+function bat9(w,id,name,x,z,parent,y=0){box(6,4,10,M.dark,x,y+2,z,parent);box(6.05,4.05,3.4,col(0xc87533,{metalness:.5,roughness:.35}),x,y+2,z+3.3,parent)}
+function build(){
+ R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+ scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(38,1,1,900);
+ Object.assign(M,{brass:col(0xd9b25a,{metalness:.7,roughness:.3}),dark:col(0x1b2126),steel:col(0xc4ccd2,{metalness:.75,roughness:.3}),white:col(0xf4f4ef),black:col(0x22282d),scorch:col(0x15110f,{roughness:1}),tyre:col(0x23272b,{roughness:.95}),lead:col(0xb9c0c6,{metalness:.6,roughness:.35})});
+ scene.add(new THREE.HemisphereLight(0xffffff,0x8fa6bd,.95));sun=new THREE.DirectionalLight(0xfff3e0,1.05);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:5,far:160});sun.shadow.bias=-.0006;sun.shadow.normalBias=.04;scene.add(sun,sun.target);
+ mat3=new THREE.Group();scene.add(mat3);
+ const gt=canvasTex(10,10,51.2,q=>{q.fillStyle='#fff';q.fillRect(0,0,10,10);q.strokeStyle='#d2e2f2';q.lineWidth=.05;for(let i=0;i<10;i+=2){q.beginPath();q.moveTo(i,0);q.lineTo(i,10);q.moveTo(0,i);q.lineTo(10,i);q.stroke()}q.strokeStyle='#a9c7e4';q.lineWidth=.12;q.strokeRect(0,0,10,10)});gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(60,60);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshStandardMaterial({map:gt,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;mat3.add(floor);M.floor=floor.material;
+ for(const k in W){root[k]=new THREE.Group();scene.add(root[k])}
+ // breadboard
+ slab(32,1.6,19,0xf6f5ee,0,.8,0,root.lab,64,q=>{
+  for(const[z,c]of[[-9.1,'#d1321c'],[-6.9,'#2463c7'],[6.9,'#d1321c'],[9.1,'#2463c7']]){q.fillStyle=c;q.fillRect(-15,z-.05,30,.1)}
+  for(const s of[-15.55,15.55])for(const[z,c,t]of[[-8.5,'#d1321c','+'],[-7.5,'#2463c7','−'],[7.5,'#d1321c','+'],[8.5,'#2463c7','−']])txt(q,t,s,z,.9,c);
+  q.fillStyle='#dcdad0';q.fillRect(-16,-.35,32,.7);
+  for(const r in ROW)for(let c=1;c<=30;c++){const x=c-15.5;q.fillStyle='#c9c7bd';q.fillRect(x-.3,ROW[r]-.3,.6,.6);q.fillStyle='#2a2d30';q.fillRect(x-.21,ROW[r]-.21,.42,.42);
+   if(r=='a'&&(c%5==0||c==1)){txt(q,c,x,-6.25,.62,'#5a6166');txt(q,c,x,6.25,.62,'#5a6166')}}
+  for(const r of'abcdefghij')for(const s of[-15.4,15.4])txt(q,r,s,ROW[r],.62,'#5a6166')});
+ for(const x of[-16,16])box(.02,.1,.1,M.white,x,.2,0,root.lab);
+ // lab supplies
+ bat9('lab','bat','',-10,-19,root.lab);
+ module('lab','bat','battery','#1b2126',-10,-19,5.9,9.9,.06,4,root.lab,[['+','+',-1.4,3.4,0,-1.3],['-','−',1.4,3.4,0,-1.3]],q=>{txt(q,'9 V',0,-1.6,2.6,'#fff',700)});
+ const board=(w,x,z,y,p,pins,note,wd=17)=>{module(w,'uno','controller','#0b6a78',x,z,wd,9,.7,y,p,pins,q=>{q.strokeStyle='#ffffff44';q.lineWidth=.08;q.strokeRect(-wd/2+.4,-4.1,wd-.8,8.2);txt(q,'Controller',-wd/2+4.4,1.9,1.3,'#fff',700);note&&txt(q,note,-wd/2+5.2,3.3,.7,'#d5f1f4')});
+  box(4.6,.7,1.7,M.black,x+2.6,y+1,z+1.9,p);for(let i=-4;i<5;i++)for(const s of[-1,1])box(.18,.25,.4,M.lead,x+2.6+i*.5,y+.8,z+1.9+s*1.05,p);box(2.4,1.3,2.6,M.steel,x+wd/2-.9,y+1.35,z+1.7,p)};
+ const line=(l,x0,dx,z)=>l.map((n,i)=>[n,n,x0+i*dx,z]);
+ board('lab',7,-18,0,root.lab,line(['5V','GND','D3','D9','D10'],-6.4,3.1,-2.9),'D3 on, D9 blinks, D10 opposite');
+ // move lab controller pins to the edge facing the breadboard
+ // car
+ car=new THREE.Group();root.car.add(car);const cy=5.4;
+ const chs=new THREE.Shape();chs.moveTo(-8,16);chs.lineTo(8,16);chs.lineTo(10,12);chs.lineTo(10,-13);chs.quadraticCurveTo(8,-21,0,-21);chs.quadraticCurveTo(-8,-21,-10,-13);chs.lineTo(-10,12);chs.closePath();
+ const cg=new THREE.ExtrudeGeometry(chs,{depth:.8,bevelEnabled:true,bevelSize:.2,bevelThickness:.2,bevelSegments:2});const cm=mesh(cg,col(0xe2401b,{roughness:.35}),0,cy-.3,0,car);cm.rotation.x=Math.PI/2;
+ for(const s of[-1,1]){cyl(1,.8,col(0xfff6d0,{emissive:0xfff0b0,emissiveIntensity:.8}),s*5,cy+.4,-18.4,car);box(.7,3.4,.8,M.dark,s*7,cy+1.4,14.6,car)}box(18,.5,3,col(0xe2401b,{roughness:.35}),0,cy+3.2,15,car);
+ for(const[m,s]of[['mL',-1],['mR',1]]){for(const z of[-10,9]){const w=new THREE.Group();w.position.set(s*12.2,3.6,z);const ty=cyl(3.6,2.8,M.tyre,0,0,0,w);ty.rotation.z=Math.PI/2;const r=cyl(2,2.9,M.white,0,0,0,w,2,6);r.rotation.z=Math.PI/2;for(let k=0;k<12;k++){const b=box(2.9,.5,.6,M.dark,0,Math.cos(k*Math.PI/6)*3.55,Math.sin(k*Math.PI/6)*3.55,w);b.rotation.x=k*Math.PI/6}car.add(w);spinners.push([m,w])}
+  const mo=cyl(1.5,3.6,M.steel,s*8.3,cy+1.4,9.2,car);mo.rotation.z=Math.PI/2;
+  module('car',m,m=='mL'?'left motor':'right motor','#33414c',s*8,-1.2,3.4,6.6,.5,cy,car,[['+','+',-s*.5,-1.9],['-','−',-s*.5,1.3]])}
+ for(let i=0;i<2;i++){const b=cyl(1.7,11,col(i?0x2f9e55:0x2f9e55,{roughness:.4}),0,cy+1.7,11+i*3.3-.3,car);b.rotation.z=Math.PI/2}
+ module('car','bat','battery','#22282d',0,7.4,11,2.9,1,cy,car,[['+','+ 7.4 V',-3,-.45,0,1.2],['-','−',3,-.45,0,1.2]]);
+ module('car','drv','driver','#8f1f2b',0,.4,11.6,8.6,.7,cy,car,[['VM','VM +',-2.4,3,0,-1.05],['GND','GND',2.4,3,0,-1.05],...[1,2,3,4].map((n,i)=>['IN'+n,'IN'+n,-3.9+i*2.6,-3.4,0,1.05]),['OUT1','OUT1',-4.9,-.5,.2,1],['OUT2','OUT2',-4.9,2.2,.2,1],['OUT3','OUT3',4.9,-.5,-.2,1],['OUT4','OUT4',4.9,2.2,-.2,1]],null);
+ box(3.6,2,2,M.black,0,cy+1.7,.1,car);
+ module('car','uno','controller','#0b6a78',0,-10.4,15,7.4,.7,cy,car,line(['VIN','GND','5V','D5','D6','D9','D10'],-6.3,2.1,2.4).map(p=>[p[0],p[1],p[2],p[3],0,-1.15]),q=>txt(q,'Controller',-3.6,-2.2,1.3,'#fff',700));
+ box(4.6,.7,1.7,M.black,3.4,cy+1,-12.6,car);
+ stand=new THREE.Group();root.car.add(stand);box(9,4,18,col(0x3a4a57),0,2.3,0,stand);
+ // robot hand
+ const h=root.hand;
+ board('hand',-13.5,7.5,0,h,[...HP.map((n,i)=>[n,n,-6.6+i*2.5,-3,0,1.15]),['5V','5V',5.4,-3,0,1.15],['GND','GND',7.3,-3,0,1.15]],'5 servo signals');
+ slab(14.6,.7,9,0x33414c,4.5,.35,7.5,h,48,q=>{FIN.forEach((f,i)=>txt(q,f,-3.9+i*2.45,3.7,.76));txt(q,'Signal',-6.05,-2.6,.86);txt(q,'+',-6,-.2,1.3,'#ff9a86');txt(q,'−',-6,2.2,1.3,'#9cc8ff')});
+ FIN.forEach((f,i)=>[['S','signal',-2.6],['V','+',-.2],['G','−',2.2]].forEach(([k,l,z])=>{const x=4.5-3.9+i*2.45;cyl(.42,.7,M.brass,x,1,7.5+z,h,.42,6);term('hand',`s${i}.${k}`,`s${i}.${k}`,`${f.toLowerCase()} servo ${l}`,x,1.35,7.5+z)}));
+ for(const[g,l,z,c]of[['bp','+ bar',4.4,0xb3311b],['bn','− bar',8,0x2b4f86]]){slab(15.6,1,2.6,c,20.5,.5,z,h,48,q=>txt(q,l,6.3,0,1.05));for(let k=1;k<=8;k++){const x=19.5+(k-4.5)*1.55;cyl(.4,.6,M.brass,x,1.25,z-.3,h,.4,6);term('hand',g+k,g,l+' '+k,x,1.55,z-.3)}}
+ for(let i=0;i<4;i++){const b=cyl(1.35,9,col(i%2?0x1b2126:0xc87533,{roughness:.35,metalness:.3}),15.2+i*2.9,1.5,-6.5,h);b.rotation.x=Math.PI/2}
+ module('hand','pack','servo pack','#22282d',19.5,-.6,11.6,2.8,1.3,0,h,[['+','+ 6 V',-3,-.35],['-','−',3,-.35]]);
+ armBase=new THREE.Group();armBase.position.set(-1,0,-15);h.add(armBase);cyl(5.4,1.2,M.dark,-1,.6,-15,h);
+ const bone=col(0xf0ede2,{roughness:.45}),joint=col(0x0b6a78,{roughness:.4});
+ cyl(4.4,1.4,M.steel,0,1.8,0,armBase);cyl(2.4,8,bone,0,6,0,armBase,1.9);
+ for(let i=0;i<5;i++){const a=Math.PI*(.15+i*.175);box(1.2,2.2,.9,joint,-Math.cos(a)*2.5,4.4+(i%2)*2.3,Math.sin(a)*2.4,armBase).rotation.y=Math.PI/2-a}
+ wrist=new THREE.Group();wrist.position.y=10.6;armBase.add(wrist);const wr=cyl(1.4,4.6,joint,0,0,0,wrist);wr.rotation.z=Math.PI/2;
+ box(6.4,6,1.7,bone,0,4,0,wrist);box(5.2,4.4,.3,joint,0,4,.9,wrist);box(3,2,1.4,bone,0,1.2,0,wrist);
+ const fing1=(x,y,z,l,w)=>{const js=[];let p=wrist,yy=y,xx=x,zz=z;for(const q of l){const g=new THREE.Group();g.position.set(xx,yy,zz);p.add(g);const c=cyl(w*.62,w*1.16,joint,0,0,0,g);c.rotation.z=Math.PI/2;box(w,q-.35,w*1.02,bone,0,q/2,0,g);js.push(g);p=g;xx=0;zz=0;yy=q}cyl(w*.5,w*.9,joint,0,l[l.length-1]-.1,0,p,w*.4);return js};
+ fingers=[fing1(3.2,2.4,.5,[2.4,2,1.4],1.3),fing1(2.45,7.1,0,[2.7,2,1.4],1.2),fing1(.82,7.3,0,[3,2.2,1.5],1.2),fing1(-.82,7.1,0,[2.7,2,1.4],1.2),fing1(-2.45,6.8,0,[2.1,1.6,1.2],1.1)];
+ ballM=mesh(new THREE.SphereGeometry(2,32,20),col(0xffb000,{roughness:.35}),0,0,0,h);
+ const hp=homePos();cyl(1.6,hp.y-1.75,M.dark,hp.x,(hp.y-1.75)/2,hp.z,h,.9);
+ const bp=binPos();const bin=mesh(new THREE.CylinderGeometry(4,3.2,3.6,32,1,true),col(0xe2401b,{side:THREE.DoubleSide}),bp.x,1.8,bp.z,h);cyl(3.2,.3,M.dark,bp.x,.15,bp.z,h);
+ // track
+ trackG=new THREE.Group();root.car.add(trackG);
+ const tt=canvasTex(1024,1024,2,q=>{q.fillStyle='#3f7fb8';q.fillRect(0,0,1024,1024);q.strokeStyle='#4b8ac2';q.lineWidth=2;for(let i=0;i<1024;i+=32){q.beginPath();q.moveTo(i,0);q.lineTo(i,1024);q.moveTo(0,i);q.lineTo(1024,i);q.stroke()}
+  const e=()=>{q.beginPath();q.ellipse(512,512,320,220,0,0,7)};e();q.strokeStyle='#fff';q.lineWidth=138;q.stroke();e();q.strokeStyle='#2c353d';q.lineWidth=126;q.stroke();e();q.setLineDash([18,18]);q.strokeStyle='#ffb000';q.lineWidth=3;q.stroke();q.setLineDash([]);
+  for(let i=0;i<16;i++)for(let j=0;j<2;j++){q.fillStyle=(i+j)%2?'#fff':'#111';q.fillRect(769+i*7.9,500+j*8,7.9,8)}});
+ const tf=new THREE.Mesh(new THREE.PlaneGeometry(512,512),new THREE.MeshStandardMaterial({map:tt,roughness:.95}));tf.rotation.x=-Math.PI/2;tf.receiveShadow=true;trackG.add(tf);
+ for(let i=0;i<8;i++){const a=-(i+.5)/8*2*Math.PI,x=Math.cos(a)*160,z=Math.sin(a)*110,g=new THREE.Group(),m=col(0xffffff,{emissive:0x000000});g.position.set(x,0,z);const tx=-Math.sin(a)*160,tz=Math.cos(a)*110;g.rotation.y=Math.atan2(tx,tz);for(const s of[-1,1])cyl(1,16,m,s*24,8,0,g);box(50,3.4,1,m,0,17,0,g);trackG.add(g);gates.push({g,m,x,z})}
+ for(let i=0;i<22;i++){const a=i/22*7,r=i%2?1:.0,x=Math.cos(a)*(160+(r?36:-36)),z=Math.sin(a)*(110+(r?36:-36)),g=new THREE.Group();cyl(2.2,5.4,col(0xff5a1f),0,2.9,0,g,.4);cyl(1.55,1.2,M.white,0,3,0,g,1.2);box(5.4,.4,5.4,M.dark,0,.2,0,g);g.position.set(x,0,z);trackG.add(g);cones.push({g,x,z,vx:0,vz:0})}
+ // shared
+ for(const k in W){itemsG[k]=new THREE.Group();(k=='car'?car:root[k]).add(itemsG[k])}
+ dots=new THREE.InstancedMesh(new THREE.SphereGeometry(.2,8,6),new THREE.MeshBasicMaterial({color:lin(0xffe14a)}),400);dots.frustumCulled=false;scene.add(dots);
+ for(let i=0;i<2;i++){const r=new THREE.Mesh(new THREE.TorusGeometry(.75,.14,8,28),new THREE.MeshBasicMaterial({color:lin(0xffb000),depthTest:false,transparent:true}));r.renderOrder=9;r.rotation.x=Math.PI/2;r.visible=false;scene.add(r);rings.push(r)}
+ const hov=rings[0].clone();hov.material=new THREE.MeshBasicMaterial({color:lin(0xff2f90),depthTest:false,transparent:true});hov.scale.setScalar(.8);scene.add(hov);rings.hov=hov;const st=hov.clone();scene.add(st);rings.st=st;
+ band=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xff4fa0}));band.frustumCulled=false;scene.add(band);
+ const puffT=canvasTex(1,1,64,q=>{const g=q.createRadialGradient(.5,.5,0,.5,.5,.5);g.addColorStop(0,'rgba(255,255,255,.9)');g.addColorStop(1,'rgba(255,255,255,0)');q.fillStyle=g;q.fillRect(0,0,1,1)});M.puff=puffT;
+ for(let i=0;i<70;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:puffT,color:0x4a4f55,transparent:true,depthWrite:false}));s.visible=false;scene.add(s);smoke.push({s,l:0})}
+ for(let i=0;i<60;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:puffT,color:0xffc23a,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));s.visible=false;s.scale.setScalar(.8);scene.add(s);sparks.push({s,l:0,v:V3(0,0,0)})}
+ orb=new THREE.OrbitControls(cam,$('gl'));orb.enableDamping=!calm;orb.dampingFactor=.12;orb.maxPolarAngle=1.5;orb.minDistance=10;orb.maxDistance=170;
+ theme();
+}
+const palm=V3(0,5,2.9);
+const homePos=()=>V3(-1,10.6-2.9,-15+5);
+const binPos=()=>{const a=-1.05;return V3(-1+Math.sin(a)*5*1.35,0,-15+Math.cos(a)*5*1.35)};
+function theme(){const c=getComputedStyle($('stage')).backgroundColor,dk=/^dark/.test(getComputedStyle(document.documentElement).colorScheme)||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme:dark)').matches);const k=new THREE.Color(dk?'#123a61':'#1f66a8');scene.background=k;scene.fog=new THREE.Fog(k,150,420);M.floor.color.copy(lin(dk?'#1b4f80':'#2f7cc4'))}
+const curve=(i)=>{const a=T[ws][i.a].p,b=T[ws][i.b].p,d=a.distanceTo(b),h=i.t=='wire'?1.6+d*.24:i.t=='led'?2.1:1.5;return new THREE.CubicBezierCurve3(a.clone(),a.clone().add(V3(0,h,0)),b.clone().add(V3(0,h,0)),b.clone())};
+const mid=i=>(i.c||curve(i)).getPoint(.5);
+const WC=[0xf2b705,0x2fae5b,0xf07818,0x8a4fd0,0x20a7c9,0xe85aa0,0xf4f4ef];
+function wireCol(i){const p=/^(tp|bp)\d|\.\+$|VM|VIN|5V|\.V$/,m=/^(tn|bn)\d|\.-$|GND|\.G$/;const mo=/^m[LR]/.test(i.a+i.b)||/^m[LR]/.test(i.b);if(!mo&&(p.test(i.a)||p.test(i.b)))return 0xd6301a;if(!mo&&(m.test(i.a)||m.test(i.b)))return 0x20262b;return WC[i.id%WC.length]}
+function make(i){
+ const g=new THREE.Group(),c=i.c=curve(i),wire=i.t=='wire';g.userData.it=i;
+ const tube=mesh(new THREE.TubeGeometry(c,wire?28:16,wire?.2:.09,8),wire?col(wireCol(i),{roughness:.45}):M.lead,0,0,0,g);
+ if(wire){i.mat=tube.material;for(const e of[i.a,i.b]){const p=T[ws][e].p;cyl(.24,.7,M.dark,p.x,p.y+.35,p.z,g)}}
+ const m=c.getPoint(.5),b=new THREE.Group();b.position.copy(m);const A=T[ws][i.a].p,B=T[ws][i.b].p;b.rotation.y=-Math.atan2(B.z-A.z,B.x-A.x);g.add(b);i.body=b;
+ if(i.t=='res'){const z=cyl(.42,2.3,col(0xdcc08c),0,0,0,b);z.rotation.z=Math.PI/2;const BC=['#111','#7a3f14','#d1321c','#f07818','#f2d705','#2fae5b','#2463c7','#8a4fd0','#8c8c8c','#fff'],s=String(i.v),dg=[+s[0],+s[1],s.length-2];dg.forEach((d,k)=>{const r=cyl(.45,.22,col(new THREE.Color(BC[d])),-.75+k*.45,0,0,b);r.rotation.z=Math.PI/2});const r=cyl(.45,.16,M.brass,.8,0,0,b);r.rotation.z=Math.PI/2}
+ if(i.t=='led'){const L=LEDS[i.v];i.mat=col(L[0],{transparent:true,opacity:.86,roughness:.2,emissive:L[0],emissiveIntensity:0});cyl(.78,.9,i.mat,0,.5,0,b);mesh(new THREE.SphereGeometry(.78,24,12,0,7,0,Math.PI/2),i.mat,0,.95,0,b);cyl(.92,.25,i.mat,0,.05,0,b);i.glow=new THREE.Sprite(new THREE.SpriteMaterial({map:M.puff,color:lin(L[0]),transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));i.glow.position.y=.9;b.add(i.glow)}
+ if(i.t=='btn'){box(2.2,.9,2.2,M.black,0,0,0,b);i.cap=cyl(.72,.7,col(0xe2401b),0,.75,0,b)}
+ if(i.t=='pot'){box(2.4,.9,2.4,col(0x2463c7),0,0,0,b);i.cap=new THREE.Group();b.add(i.cap);cyl(.85,.8,M.white,0,.8,0,i.cap);box(.16,.1,.8,M.dark,0,1.22,-.4,i.cap)}
+ if(i.t=='cap'){cyl(.95,2.3,col(0x23407a,{roughness:.3}),0,.9,0,b);cyl(.96,2.1,M.white,.0,.9,0,b).scale.set(.2,1,1);cyl(.85,.08,M.steel,0,2.08,0,b)}
+ if(i.t=='dio'){const z=cyl(.4,1.7,M.dark,0,0,0,b);z.rotation.z=Math.PI/2;const r=cyl(.42,.25,M.steel,.5,0,0,b);r.rotation.z=Math.PI/2}
+ if(i.t=='mot'){cyl(1.5,2.4,M.steel,0,.9,0,b);cyl(.18,1,M.dark,0,2.5,0,b);i.cap=new THREE.Group();i.cap.position.y=2.9;b.add(i.cap);for(let k=0;k<3;k++){const f=new THREE.Group();f.rotation.y=k*2.094;box(2.2,.12,.7,col(0xffb000),1.2,0,0,f).rotation.x=.35;i.cap.add(f)}}
+ if(i.t=='buz'){cyl(1.3,1.5,M.black,0,.5,0,b);cyl(.3,.1,M.steel,0,1.28,0,b)}
+ if(P[i.t].pol){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:M.plus??=canvasTex(1,1,64,q=>{q.fillStyle='#d1321c';q.beginPath();q.arc(.5,.5,.5,0,7);q.fill();txt(q,'+',.5,.52,.95,'#fff',700)})}));s.scale.setScalar(.8);s.position.copy(c.getPoint(.1)).add(V3(0,.2,0));g.add(s)}
+ return g}
+const look=i=>{if(!i.body)return;i.body.traverse(o=>{if(!o.isMesh)return;o.userData.m??=o.material;o.material=i.burnt?M.scorch:o.userData.m})};
+function rebuild(){if(!R)return;const G=itemsG[ws],live=new Set();
+ for(const i of W[ws].items){const k=[ws,i.t,i.a,i.b,i.v].join();live.add(i.id);const o=meshes.get(ws+i.id);if(o&&o.k==k&&o.g.userData.it==i){look(i);continue}if(o)G.remove(o.g);const g=make(i);G.add(g);meshes.set(ws+i.id,{k,g});look(i)}
+ for(const[k,o]of meshes)if(k.startsWith(ws)&&!live.has(+k.slice(ws.length))){G.remove(o.g);meshes.delete(k)}}
+const toW=v=>ws=='car'?car.localToWorld(v.clone()):v.clone();
+function puff(at,n){if(!R)return;const p=toW(at);for(const s of smoke){if(n<=0)break;if(s.l>0)continue;n--;s.l=1;s.s.visible=true;s.s.position.copy(p).add(V3(Math.random()-.5,.6,Math.random()-.5));s.r=.6+Math.random()}}
+function spark(at,n){if(!R||calm)return;const p=toW(at);for(const s of sparks){if(n<=0)break;if(s.l>0)continue;n--;s.l=.5+Math.random()*.4;s.s.visible=true;s.s.position.copy(p).add(V3(0,.6,0));s.v.set((Math.random()-.5)*16,6+Math.random()*12,(Math.random()-.5)*16)}}
+const VIEW={lab:{t:[0,0,-5.5],d:[0,1.15,.95],w:38,h:29},car:{t:[0,4,-1],d:[.0,1.25,.95],w:31,h:36},hand:{t:[1.8,8,-3.5],d:[0,.6,1],w:58,h:42}};
+function view(){const v=VIEW[ws],s=$('stage'),tray=$('tray').offsetHeight,H=s.clientHeight-tray-60,a=s.clientWidth/Math.max(H,60),t=Math.tan(cam.fov*Math.PI/360),scale=s.clientHeight/Math.max(H,60);const d=Math.max(v.w/(2*t*a),v.h/(2*t))*scale+4;orb.target.set(...v.t);cam.position.copy(orb.target).addScaledVector(V3(...v.d).normalize(),d);orb.update()}
+function size(){if(!R)return;const s=$('stage');R.setSize(s.clientWidth,s.clientHeight,false);cam.aspect=s.clientWidth/Math.max(1,s.clientHeight);
+ const tray=$('tray').offsetHeight;cam.setViewOffset(s.clientWidth,s.clientHeight,0,(tray-50)/2,s.clientWidth,s.clientHeight);cam.updateProjectionMatrix()}
+function setTrack(b){onTrack=b;$('track').textContent=b?'Back to the bench':'Take it to the track';trackG.visible=b;mat3.visible=!b;stand.visible=!b;orb.enabled=!b;start=null;
+ if(b){lap={n:0,t:0,done:0,best:lap.best};carP={x:160,z:6,h:0,v:0};lookAt=null}else{car.position.set(0,0,0);car.rotation.set(0,0,0);sun.target.position.set(0,0,0);view()}}
+let carP={x:160,z:6,h:0},lookAt=null;
+
+/* ---------- pointer ---------- */
+const ray=()=>new THREE.Raycaster();let rc,drag=null,hover=null,hold=null;
+const at=e=>{const r=$('gl').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top,r]};
+function near(e){const[x,y,r]=at(e),rad=e.pointerType=='touch'?24:15;let best=null,bd=rad*rad;const v=V3(0,0,0);
+ for(const id in T[ws]){v.copy(T[ws][id].p);if(ws=='car')car.localToWorld(v);v.project(cam);const dx=(v.x+1)/2*r.width-x,dy=(1-v.y)/2*r.height-y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=id}}return best}
+function hit(e){const[x,y,r]=at(e);rc??=ray();rc.setFromCamera({x:x/r.width*2-1,y:1-y/r.height*2},cam);const h=rc.intersectObject(itemsG[ws],true).filter(q=>!q.object.isSprite)[0];let o=h&&h.object;while(o&&!o.userData.it)o=o.parent;return o&&o.userData.it}
+function down(e){if(onTrack||e.button)return;const n=near(e);orb.enabled=true;
+ if(P[tool]){if(n){orb.enabled=false;if(start&&start!=n){const s=start;start=null;connect(tool,s,n)}else{start=n;drag={n}}}return}
+ if(tool=='mtr'){if(n){orb.enabled=false;if(probes.length>1)probes=[];probes.push(n);const[a,b]=probes;if(b)say(comp[gOf(a)]==null||comp[gOf(b)]==null||comp[gOf(a)]!=comp[gOf(b)]?'No reading: these two points share no circuit.':`${nm(a)} to ${nm(b)}: ${vt(a,b).toFixed(2)} V`,6);else say('Now touch the second point.')}return}
+ if(sel&&n&&(sel.a==n||sel.b==n)&&tool=='sel'){orb.enabled=false;drag={leg:sel.a==n?'a':'b',i:sel};start=drag.leg=='a'?sel.b:sel.a;return}
+ const i=hit(e);if(!i){if(tool=='sel'){sel=null;showSel()}return}
+ orb.enabled=false;if(tool=='del')return edit(()=>drop(i));
+ sel=i;if(i.t=='btn'){i.on=true;hold=i}showSel()}
+function move(e){hover=onTrack?null:near(e);const[x,y]=at(e),t=$('tip');if(!hover){t.hidden=true;return}
+ const v=Vg[gOf(hover)];t.hidden=false;t.textContent=nm(hover)+(power&&v!=null&&W[ws].items.some(i=>gOf(i.a)==gOf(hover)||gOf(i.b)==gOf(hover))?`, ${v.toFixed(2)} V`:'');t.style.transform=`translate(${clamp(x+14,0,$('stage').clientWidth-t.offsetWidth)}px,${Math.max(0,y-36)}px)`}
+function up(e){if(hold){hold.on=false;hold=null}
+ if(drag){const n=near(e);if(drag.leg){const i=drag.i,k=drag.leg;start=null;if(n&&n!=i[k]){if(isHole(n)&&W.lab.items.some(q=>q!=i&&(q.a==n||q.b==n)))say('That hole is full.');else if(n!=i[k=='a'?'b':'a'])edit(()=>{i[k]=n;i.burnt=i.burnt})}}
+  else if(n&&start&&n!=start){const s=start;start=null;connect(tool,s,n)}
+  drag=null}
+ if(orb)orb.enabled=!onTrack}
+
+/* ---------- panels ---------- */
+let sayT=0;function say(m,s=4){const e=$('say');e.textContent=m;e.hidden=false;sayT=s}
+function setPower(b){power=b;if(b)tripped=false;const p=$('power');p.setAttribute('aria-pressed',b);p.textContent=b?'Power on':'Power off';coachNow=0}
+function setTool(t){tool=t;start=null;probes=[];for(const b of $('tray').children)b.setAttribute('aria-pressed',b.dataset.t==t);if(P[t])say(`${P[t].n}: click one ${ws=='lab'?'hole':'terminal'}, then the other. ${t=='wire'?'':P[t].d+'.'}`,4);if(t=='mtr')say('Voltmeter: touch two points to read the voltage between them.')}
+function tray(){const l=[['sel','Select'],...(ws=='lab'?Object.keys(P):['wire']).map(k=>[k,P[k].n]),['mtr','Voltmeter'],['del','Remove']];
+ $('tray').innerHTML=l.map(([k,n])=>`<button data-t="${k}" aria-pressed="${k==tool}"><svg viewBox="0 0 38 20" aria-hidden="true"><path d="${P[k]?P[k].s:TOOLI[k]}"/></svg>${n}</button>`).join('')}
+function jobs(){const g={};for(const j of JOBS[ws])(g[j.g]??=[]).push(j);$('job').innerHTML=Object.entries(g).map(([k,l])=>`<optgroup label="${k}">${l.map(j=>`<option value="${j.id}">${j.n}</option>`).join('')}</optgroup>`).join('')}
+function showSel(){const b=$('insp');if(sel&&!W[ws].items.includes(sel))sel=null;b.hidden=!sel;if(!sel)return;const i=sel,p=P[i.t];$('iname').textContent=p.n;
+ const c=$('ictl'),q=$('ibtn');c.textContent='';q.textContent='';
+ if(p.opts){const l=document.createElement('label');l.textContent=i.t=='led'?'Color':'Value';const s=document.createElement('select');s.id='ival';s.innerHTML=p.opts.map(o=>`<option value="${o}">${i.t=='res'?ohm(o):o+(p.u?' '+p.u:'')}</option>`).join('');s.value=i.v;s.onchange=()=>edit(()=>{i.v=p.opts.find(o=>o==s.value)});l.append(s);c.append(l)}
+ if(i.t=='pot'){const l=document.createElement('label');l.textContent='Turn the knob';const s=document.createElement('input');s.type='range';s.id='iknob';s.min=0;s.max=100;s.value=i.v;s.oninput=()=>{i.v=+s.value;const o=meshes.get(ws+i.id);if(o)o.k=[ws,i.t,i.a,i.b,i.v].join();save()};l.append(s);c.append(l)}
+ const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;q.append(b);return b};
+ if(i.t=='btn'){const b=btn(i.on?'Release':'Hold it down',()=>{i.on=!i.on;b.textContent=i.on?'Release':'Hold it down';b.setAttribute('aria-pressed',!!i.on)})}
+ if(i.t!='wire'&&i.t!='btn'&&i.t!='res'&&i.t!='pot')btn('Turn it round',()=>edit(()=>{[i.a,i.b]=[i.b,i.a]}));
+ if(i.burnt)btn('Fit a new one',()=>{i.burnt=0;heat[i.id]=0;look(i);touch()});
+ btn('Remove',()=>edit(()=>drop(i)))}
+function reading(){if(!sel)return;const i=sel;$('iread').textContent=`${cap1(nm(i.a))} to ${nm(i.b)}. `+(i.burnt?'Burnt out.':`${Math.abs(i.vd||0).toFixed(i.t=='wire'?3:2)} V across it, ${amp(i.i||0)} through it.`)+(i.t=='pot'?` Set to ${ohm(Math.round(1+100*(100-i.v)))}.`:'')}
+let coachNow=0,coachKey='';
+function coach(){const f=findings(),j=J();
+ if(!won&&!W[ws].ref&&power&&j.ok()&&!f.some(x=>x.s>1)){won=true}
+ const l=f.filter((x,k)=>x.s>1||!f.some(y=>y.s>1)).slice(0,x3(f)),left=f.filter(x=>x.s==1).length;
+ const key=won+tripped+'|'+left+'|'+l.map(x=>x.k+x.h).join()+W[ws].job+W[ws].ref+onTrack+power+!W[ws].items.length;if(key==coachKey)return;coachKey=key;
+ const c=$('coach');c.textContent='';
+ const card=(cls,h,p,bs)=>{const d=document.createElement('div');d.className='card '+cls;const a=document.createElement('h3');a.textContent=h;const b=document.createElement('p');b.textContent=p;d.append(a,b);if(bs.length){const r=document.createElement('div');r.className='row';for(const[t,fn,go]of bs){const q=document.createElement('button');q.textContent=t;q.onclick=fn;if(go)q.className='go';r.append(q)}d.append(r)}c.append(d)};
+ if(won&&!f.some(x=>x.s>1)){const L=JOBS[ws],n=L[L.indexOf(j)+1];card('win','That works',j.win,n?[['Next: '+n.n,()=>openJob(n.id)]]:[])}
+ for(const x of l){if(won&&x.s==1)continue;card(x.s>1?'bad':'',x.h,x.p,[['Show me',()=>{marks=x.m;markT=clock+8;if(x.it){sel=x.it;showSel()}if(onTrack)setTrack(false)}],...(x.f?[[x.f[0],()=>{x.f[1]();marks=[]},1]]:[])])}
+ if(!l.length&&!won){const e=!W[ws].items.length;card('',e?'Empty board':'No faults found',ws=='lab'?(e?'Pick a part below the bench, then click two holes.':W.lab.ref?'Repaired. Try another mistake or pick a job.':'The wiring is sound. '+(j.id=='free'?'Keep building.':(power?'':'Turn the power on. ')+(j.ref.some(s=>s.t=='btn')?'Press the button on the board.':j.ref.some(s=>s.t=='pot')?'Select the knob and slide it both ways.':''))):ws=='car'?'Every wire is where it should be. '+(j.id=='lap'?(onTrack?'Follow the yellow gate.':'Take it to the track.'):(power?'Hold':'Turn the power on and hold')+' Forward.'):'Every wire is where it should be. '+(power?'Move':'Turn the power on, then move')+' the fingers or run the program.',[])}
+ else if(l.length==1&&l[0].s==1&&left>1&&!won){const p=document.createElement('p');p.className='dim';p.textContent=left+' connections to go.';c.append(p)}}
+const x3=f=>f.some(x=>x.s>1)?3:1;
+// robot hand panel
+function syncF(){FIN.forEach((_,i)=>{const e=$('f'+i);if(e)e.value=fing[i]*100})}
+function seq(){$('seq').innerHTML=prog.map((s,i)=>`<li data-i="${i}"><span>${s.p?'Fingers '+s.p.map(v=>Math.round(v*100)).join(' '):s.n}</span><button data-up="${i}" aria-label="Move step ${i+1} up"${i?'':' disabled'}>Up</button><button data-x="${i}" aria-label="Remove step ${i+1}">Remove</button></li>`).join('');save()}
+function runStep(){const s=prog[running];if(!s)return;const m=MOVE[s.n];if(m)Object.assign(armT,m);else{fing=[...(s.p||POSE[s.n])];syncF()}runT=0;[...$('seq').children].forEach((l,i)=>l.classList.toggle('on',i==running))}
+function stop(){running=-1;$('play').textContent='Run program';for(const l of $('seq').children)l.classList.remove('on')}
+function robot(dt){
+ arm.p+=clamp(armT.p-arm.p,-1.1*dt,1.1*dt);arm.y+=clamp(armT.y-arm.y,-.9*dt,.9*dt);
+ if(running>=0&&aliveNow){runT+=dt;const still=Math.abs(arm.p-armT.p)+Math.abs(arm.y-armT.y)<.01;if(runT>.75&&still){running++;if(running>=prog.length){if(loopOn&&prog.length){running=0;if(ball.s!='home'&&ball.s!='held')ball={s:'home'};runStep()}else stop()}else runStep()}}
+ const e=q=>q*q*(3-2*q),pa=e(arm.p)*Math.PI/2,ya=-e(arm.y)*1.05;armBase.rotation.y=ya;wrist.rotation.x=pa;
+ armBase.updateMatrixWorld(true);const pt=wrist.localToWorld(palm.clone()),grip=curF[0]>.45&&curF.slice(1).filter(c=>c>.5).length>1;
+ const pos=ballM.position;
+ if(ball.s=='home')pos.copy(homePos());
+ if((ball.s=='home'||ball.s=='bin')&&grip&&pt.distanceTo(pos)<1.6&&arm.p>.9)ball.s='held';
+ if(ball.s=='held'){pos.copy(pt);if(!grip)ball={s:'fall',v:0}}
+ if(ball.s=='fall'){ball.v-=60*dt;pos.y+=ball.v*dt;const b=binPos(),inB=Math.hypot(pos.x-b.x,pos.z-b.z)<3,hh=homePos(),onH=Math.hypot(pos.x-hh.x,pos.z-hh.z)<.8;if(onH&&pos.y<=hh.y)ball={s:'home'};else if(pos.y<(inB?2.3:2)){pos.y=inB?2.3:2;ball={s:inB?'bin':'floor'}}}
+ const mx=ball.s=='held'?.62:1;
+ fingers.forEach((f,i)=>{const s=srv[i].shake&&!calm?Math.sin(clock*60+i*2)*.05:0,c=clamp(Math.min(curF[i],mx)+s,-.05,1);
+  if(!i){f[0].rotation.set(c*.75,-c*1.1,-.85+c*.35);f[1].rotation.x=c*.5;f[2].rotation.x=c*.6;f[1].rotation.z=c*.7;f[2].rotation.z=c*.6}
+  else{f[0].rotation.set(c*1.45,0,(2.5-i)*-.07*(1-c));f[1].rotation.x=c*1.6;f[2].rotation.x=c*1}})}
+function drive(dt){
+ for(const[m,w]of spinners)w.rotation.x-=mot[m].w*17*dt;
+ if(!onTrack)return;const l=mot.mL.w,r=mot.mR.w,v=(l+r)/2*62;carP.h+=(r-l)*1.35*dt;carP.x-=Math.sin(carP.h)*v*dt;carP.z-=Math.cos(carP.h)*v*dt;carP.x=clamp(carP.x,-235,235);carP.z=clamp(carP.z,-235,235);
+ car.position.set(carP.x,0,carP.z);car.rotation.y=carP.h;
+ for(const c of cones){const dx=c.x-carP.x,dz=c.z-carP.z,d=Math.hypot(dx,dz);if(d<14){c.vx=dx/d*(20+Math.abs(v));c.vz=dz/d*(20+Math.abs(v))}c.x+=c.vx*dt;c.z+=c.vz*dt;c.vx*=1-3*dt;c.vz*=1-3*dt;c.g.position.set(c.x,0,c.z);c.g.rotation.z=clamp(c.vx*.02,-1.2,1.2)}
+ if(lap.n||Math.abs(v)>2)lap.t+=dt;
+ gates.forEach((g,i)=>{const on=i==lap.n%8;g.m.color.copy(lin(on?0xffb000:0xffffff));g.m.emissive.set(on?0x6a4000:0)});
+ const g=gates[lap.n%8];if(Math.hypot(g.x-carP.x,g.z-carP.z)<24){lap.n++;if(lap.n==8){lap.n=0;lap.done++;if(!lap.best||lap.t<lap.best)lap.best=lap.t;say(`Lap in ${lap.t.toFixed(1)} s. Best ${lap.best.toFixed(1)} s.`);lap.t=0}}
+ const f=V3(-Math.sin(carP.h),0,-Math.cos(carP.h)),want=car.position.clone().addScaledVector(f,-62).add(V3(0,40,0)),k=lookAt?1-Math.exp(-5*dt):1;cam.position.lerp(want,k);lookAt=(lookAt||V3(0,0,0)).lerp(car.position.clone().addScaledVector(f,26),k);cam.lookAt(lookAt);
+ sun.target.position.copy(car.position)}
+
+/* ---------- sound ---------- */
+let ac,osc;function audio(){try{ac??=new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}}
+function pop(){if(!sound||!ac)return;const n=ac.sampleRate*.18,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);const s=ac.createBufferSource();s.buffer=b;const g=ac.createGain();g.gain.value=.4;s.connect(g).connect(ac.destination);s.start()}
+function hum(on){if(on&&sound&&ac&&!osc){osc=ac.createOscillator();osc.type='square';osc.frequency.value=2100;const g=ac.createGain();g.gain.value=.025;osc.connect(g).connect(ac.destination);osc.start()}else if((!on||!sound)&&osc){osc.stop();osc=null}}
+
+/* ---------- frame ---------- */
+const mx=typeof THREE!='undefined'&&new THREE.Matrix4();let last=0,phase=0;
+function frame(t){requestAnimationFrame(frame);tick(clamp((t-last)/1000,.001,.034));last=t;R.render(scene,cam)}
+function tick(dt){
+ step(dt);
+ if(ws=='car')drive(dt);if(ws=='hand')robot(dt);
+ let nd=0,buzz=false;phase+=dt;const p=V3(0,0,0);
+ for(const i of W[ws].items){
+  if(i.t=='led'&&i.mat){const b=i.burnt?0:clamp(i.i/.02,0,4),q=Math.pow(b,.6);i.mat.emissiveIntensity=q*1.1;i.glow.material.opacity=clamp(q*.8,0,1);i.glow.scale.setScalar(3+q*3)}
+  if(i.t=='btn'&&i.cap)i.cap.position.y=i.on?.5:.75;
+  if(i.t=='pot'&&i.cap)i.cap.rotation.y=2.4-i.v*.048;
+  if(i.t=='mot'&&i.cap)i.cap.rotation.y-=(i.w||0)*22*dt;
+  if(i.t=='buz'&&!i.burnt&&i.i>.001){buzz=true;i.body.scale.setScalar(1+Math.sin(clock*70)*.03)}
+  if(i.t=='wire'&&i.mat)i.mat.emissive.setRGB((i.hot||0)*1.2,(i.hot||0)*.22,0);
+  if(showFlow&&!onTrack&&i.c&&Math.abs(i.i)>.0002&&nd<380){const len=i.len??=i.c.getLength(),k=Math.max(1,Math.round(len/2.6)),sp=clamp(Math.log10(Math.abs(i.i)/.0001),.3,5)*1.7;i.ph=((i.ph||0)+(calm?0:sp*dt*Math.sign(i.i)/len*k))%1;for(let q=0;q<k&&nd<400;q++){let u=(q+i.ph)/k;u=((u%1)+1)%1;i.c.getPoint(u,p);if(ws=='car')car.localToWorld(p);const r=i.t=='wire'?1.35:1;mx.makeScale(r,r,r);mx.setPosition(p.x,p.y,p.z);dots.setMatrixAt(nd++,mx)}}
+ }
+ hum(buzz);dots.count=nd;dots.instanceMatrix.needsUpdate=true;
+ if(markT<clock)marks=[];
+ rings.forEach((r,k)=>{const id=marks[k];r.visible=!!id&&!onTrack;if(id){r.position.copy(toW(T[ws][id].p)).add(V3(0,.15,0));r.scale.setScalar(calm?1.2:1.15+Math.sin(clock*6)*.25)}});
+ const hv=rings.hov,sv=rings.st;hv.visible=!!hover&&!onTrack&&(tool!='sel'||!!sel);if(hover)hv.position.copy(toW(T[ws][hover].p));const s=start||probes[0];sv.visible=!!s&&!onTrack;if(s)sv.position.copy(toW(T[ws][s].p));
+ band.visible=!!start&&!!hover&&hover!=start;if(band.visible){const a=toW(T[ws][start].p),b=toW(T[ws][hover].p),h=2+a.distanceTo(b)*.2;band.geometry.setFromPoints(new THREE.CubicBezierCurve3(a,a.clone().add(V3(0,h,0)),b.clone().add(V3(0,h,0)),b).getPoints(20))}
+ for(const s of smoke)if(s.l>0){s.l-=dt*.55;s.s.position.y+=dt*4.2;s.s.position.x+=dt*.7;s.s.scale.setScalar((1.2-s.l)*5*s.r+1);s.s.material.opacity=Math.max(0,s.l*.6);if(s.l<=0)s.s.visible=false}
+ for(const s of sparks)if(s.l>0){s.l-=dt*1.3;s.v.y-=40*dt;s.s.position.addScaledVector(s.v,dt);s.s.material.opacity=clamp(s.l*3,0,1);if(s.l<=0)s.s.visible=false}
+ const tp=sun.target.position;sun.position.set(tp.x-22,60,tp.z+26);
+ if(orb.enabled&&!onTrack)orb.update();
+ if(sayT>0){sayT-=dt;if(sayT<=0)$('say').hidden=true}
+ coachNow-=dt;if(coachNow<=0){coachNow=.2;coach();reading();
+  const m=$('meter'),hot=supply.i>(LIM[supply.id]?.()||.75);m.classList.toggle('hot',hot||reset>0);
+  m.textContent=!power?(tripped?'Cut out: battery overheated':'Power off'):reset>0?'Controller restarting':onTrack?`Gate ${lap.n%8+1} of 8, ${lap.t.toFixed(1)} s`:`${supply.id=='usb'?'Controller 5V pin':'Battery'} ${supply.v.toFixed(1)} V, ${amp(supply.i)}${hot?', far too much':''}`}
+}
+function go(w,keep){if(hold){hold.on=false;hold=null}for(const k in keys)keys[k]=0;if(onTrack)setTrack(false);stop();ws=w;uf=null;const first=!W[w].job;for(const k in root)root[k].visible=k==w;
+ for(const b of document.querySelectorAll('[role=tab]'))b.setAttribute('aria-selected',b.dataset.ws==w);
+ $('handbox').hidden=w!='hand';$('track').hidden=$('pad').hidden=w!='car';tool='sel';tray();jobs();coachKey='';
+ $('oops').innerHTML=OOPS[w].map((o,i)=>`<button data-o="${i}">${o[0]}</button>`).join('');
+ $('howname').textContent=w=='lab'?'Uses the part picked below the bench, or a wire. Try a10 and tp10. Rails are tp, tn, bp, bn.':'For example '+(w=='car'?'drv.OUT3 and mR.+':'uno.D3 and s0.S')+'.';$('from').value=$('to').value='';
+ $('terms').innerHTML=Object.values(T[w]).filter(t=>w!='lab'||t.id.includes('.')).map(t=>`<option value="${t.id}">${t.n}</option>`).join('');
+ trackG.visible=false;mat3.visible=true;
+ if(first)openJob(JOBS[w][0].id);else{fresh();setPower(true);$('job').value=W[w].job;$('goal').textContent=J().d;touch()}
+ size();view();try{if(location.hash.slice(1)!=w&&!keep)history.replaceState(null,'','#'+w)}catch{}}
+
+/* ---------- start ---------- */
+function boot(d){
+ try{build()}catch(e){console.error(e);$('wait').textContent='This bench needs 3D graphics (WebGL). Turn on hardware acceleration in your browser, or open it in another one.';return}
+ if(!d||!d.w)try{d=JSON.parse(localStorage.getItem('bench1')||'{}')}catch{d={}}
+ if(d.w){for(const k in W){const s=d.w[k];if(s&&JOBS[k].some(j=>j.id==s.job)&&Array.isArray(s.items)){W[k].job=s.job;W[k].items=load(s.items.filter(i=>okItem(k,i)));W[k].ref=s.ref&&k=='lab'?LED1:null}}uid=Math.max(+d.uid||1,1,...Object.values(W).flatMap(w=>w.items.map(i=>+i.id+1||1)));
+  if(Array.isArray(d.prog))prog=d.prog.filter(s=>s&&(POSE[s.n]||MOVE[s.n]||(Array.isArray(s.p)&&s.p.length==5&&s.p.every(Number.isFinite)))).map(s=>s.p?{p:s.p}:{n:s.n})}
+ $('fingers').innerHTML=FIN.map((f,i)=>`<label for="f${i}">${f}<input type="range" id="f${i}" min="0" max="100" value="0"></label>`).join('');
+ $('adds').innerHTML=[...Object.keys(POSE),...Object.keys(MOVE)].map(n=>`<button data-n="${n}">${n}</button>`).join('');
+ const A=(d,k,l)=>`<button data-k="${k}" aria-label="${l}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`;
+ $('pad').innerHTML='<i></i>'+A('M12 4l9 15H3z','f','Forward')+'<i></i>'+A('M4 12l15-9v18z','l','Left')+A('M12 20L3 5h18z','b','Reverse')+A('M20 12L5 3v18z','r','Right');
+ seq();bind();const h=location.hash.slice(1);new ResizeObserver(()=>{size();if(!onTrack)view()}).observe($('stage'));
+ go(T[h]?h:T[d.ws]?d.ws:'lab',1);$('wait').remove();requestAnimationFrame(t=>{last=t;frame(t)});
+ document.fonts?.ready.then(()=>size());
+ window.claude?.hot?.snapshot?.(pack);
+ window.bench={W,T,tick,get s(){return{ws,power,dead,Vg,supply,mot,curF,ball,won,lap,arm,carP,aliveNow}},findings,openJob,setPower,keys,go,edit,put,OOPS,JOBS,setTrack,xy:id=>{const v=toW(T[ws][id].p).project(cam),r=$('gl').getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},play:()=>$('play').click(),fing:a=>{fing=a}};
+}
+function bind(){
+ const c=$('gl'),st=$('stage');st.addEventListener('pointerdown',e=>{if(e.target==c)down(e)},true);c.addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',e=>{start=drag?null:start;drag=null;if(hold){hold.on=false;hold=null}orb.enabled=!onTrack});c.addEventListener('pointerleave',()=>{hover=null;$('tip').hidden=true});
+ c.addEventListener('webglcontextlost',e=>{e.preventDefault();say('The 3D view stopped. Reload the page to bring it back; your wiring is saved.',30)});
+ document.querySelector('[role=tablist]').onclick=e=>{const b=e.target.closest('[data-ws]');if(b)go(b.dataset.ws)};
+ addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(T[h]&&h!=ws)go(h,1)});
+ $('tray').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTool(b.dataset.t)};
+ $('power').onclick=()=>setPower(!power);$('view').onclick=()=>onTrack?setTrack(true):view();$('track').onclick=()=>setTrack(!onTrack);
+ $('job').onchange=e=>openJob(e.target.value);$('restart').onclick=()=>openJob(J().id);
+ $('undo').onclick=()=>hist('undo','redo');$('redo').onclick=()=>hist('redo','undo');
+ $('oops').onclick=e=>{const b=e.target.closest('[data-o]');if(!b)return;const o=OOPS[ws][b.dataset.o],base=ws=='lab'?LED1:REFW[ws],id=ws=='lab'?'led':ws=='car'?'scratch':'hall';openJob(id,o[1](base));$('goal').textContent='Deliberate mistake: '+o[0].toLowerCase()+'. Watch what it does, then repair it with the coach.';if(ws=='car'){keys.f=1;setTimeout(()=>keys.f=0,2600)}if(ws=='hand'){fing=[1,0,1,1,1];syncF()}st.scrollIntoView?.({block:'nearest'})};
+ $('byname').onsubmit=e=>{e.preventDefault();const f=s=>{s=s.trim().replace('−','-');return Object.keys(T[ws]).find(k=>k.toLowerCase()==s.toLowerCase())},a=f($('from').value),b=f($('to').value);if(!a||!b)return say('I don’t know '+(a?$('to').value||'an empty To':$('from').value||'an empty From')+'.');connect(P[tool]?tool:'wire',a,b)};
+ $('flow').onclick=e=>{showFlow=!showFlow;e.target.setAttribute('aria-pressed',showFlow)};$('snd').onclick=e=>{sound=!sound;audio();e.target.setAttribute('aria-pressed',sound)};
+ for(const b of $('pad').querySelectorAll('button')){const k=b.dataset.k,s=v=>e=>{e.preventDefault();keys[k]=v;if(v&&!power)say('The power is off.')};b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);s(1)(e)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=s(0);b.oncontextmenu=e=>e.preventDefault();b.onkeydown=e=>{if(e.key==' '||e.key=='Enter')s(1)(e)};b.onkeyup=s(0)}
+ const KM={ArrowUp:'f',w:'f',ArrowDown:'b',s:'b',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'};
+ addEventListener('keydown',e=>{const f=/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!='range';if(f)return;const k=e.key.length==1?e.key.toLowerCase():e.key;
+  if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();return e.shiftKey?hist('redo','undo'):hist('undo','redo')}
+  if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();return hist('redo','undo')}
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(ws=='car'&&KM[k]){e.preventDefault();keys[KM[k]]=1}
+  if(k=='Escape'){start=null;probes=[];sel=null;showSel();setTool('sel')}
+  if((k=='Delete'||k=='Backspace')&&sel){e.preventDefault();edit(()=>drop(sel))}});
+ addEventListener('keyup',e=>{const k=KM[e.key.length==1?e.key.toLowerCase():e.key];if(k)keys[k]=0});addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+ $('fingers').oninput=e=>{if(running>=0)stop();fing[+e.target.id[1]]=e.target.value/100;if(!power)say('The power is off.')};
+ $('adds').onclick=e=>{const b=e.target.closest('[data-n]');if(b){stop();prog.push({n:b.dataset.n});seq()}};
+ $('keep').onclick=()=>{stop();prog.push({p:[...fing]});seq()};$('wipe').onclick=()=>{stop();prog=[];seq()};
+ $('loop').onclick=e=>{loopOn=!loopOn;e.target.setAttribute('aria-pressed',loopOn)};
+ $('seq').onclick=e=>{const u=e.target.dataset.up,x=e.target.dataset.x;if(x!=null){stop();prog.splice(+x,1);seq()}if(u!=null){stop();const i=+u;[prog[i-1],prog[i]]=[prog[i],prog[i-1]];seq()}};
+ $('play').onclick=()=>{if(running>=0)return stop();if(!prog.length)return say('Add a step first.');if(!power)setPower(true);if(ball.s!='held')ball={s:'home'};running=0;$('play').textContent='Stop';runStep()};
+ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);const mo=new MutationObserver(theme);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+}
+if(typeof THREE=='undefined'||!THREE.OrbitControls)$('wait').textContent='The 3D library did not load. Check your connection and reload.';
+else window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
